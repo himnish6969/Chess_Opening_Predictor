@@ -1,0 +1,4230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Chess.com Opening Analyzer & Predictor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Lora:wght@600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            serif: ['Lora', 'Georgia', 'serif'],
+            sans: ['Plus Jakarta Sans', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          },
+          colors: {
+            canvas: '#161512',
+            surface: '#21201c',
+            card: '#262421',
+            hovercard: '#2e2b27',
+            borderdark: '#383530',
+            textmain: '#f2efe9',
+            textmuted: '#9e998e',
+            textsubtle: '#757067',
+            chessgreen: '#769656',
+            ctagreen: '#81b64c',
+            ctaborder: '#5d8734',
+            boardbeige: '#eeeed2',
+            losscrimson: '#e05252',
+            warnamber: '#e5a93c',
+            drawslate: '#8c877d'
+          },
+          boxShadow: {
+            card: '0 4px 12px rgba(0, 0, 0, 0.28)',
+            board: '0 8px 24px rgba(0, 0, 0, 0.48)'
+          }
+        }
+      }
+    };
+  </script>
+  <style>
+    body {
+      background-color: #161512;
+      color: #f2efe9;
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    ::-webkit-scrollbar {
+      width: 7px;
+      height: 7px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #161512;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #383530;
+      border-radius: 9999px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #4f4b44;
+    }
+    /* Chess.com Signature Tactile Dark Mode Button */
+    .btn-chess-cta {
+      background-color: #81b64c;
+      border-bottom: 3px solid #5d8734;
+      color: #ffffff;
+      transition: all 0.14s ease;
+    }
+    .btn-chess-cta:hover:not(:disabled) {
+      background-color: #8ec456;
+      transform: translateY(-1px);
+    }
+    .btn-chess-cta:active:not(:disabled) {
+      transform: translateY(1px);
+      border-bottom-width: 1px;
+    }
+    /* Authentic Chess.com Green & Cream Squares */
+    .sq-light {
+      background-color: #eeeed2;
+    }
+    .sq-dark {
+      background-color: #769656;
+    }
+    .sq-highlight {
+      box-shadow: inset 0 0 0 999px rgba(246, 246, 105, 0.56);
+    }
+    .sq-selected {
+      box-shadow: inset 0 0 0 999px rgba(186, 202, 68, 0.72);
+    }
+    .sq-blunder {
+      box-shadow: inset 0 0 0 999px rgba(224, 82, 82, 0.58);
+    }
+    .piece-svg {
+      width: 85%;
+      height: 85%;
+      pointer-events: none;
+      user-select: none;
+      filter: drop-shadow(0 2px 2px rgba(0, 0, 0, 0.35));
+      transition: transform 0.1s ease;
+    }
+    .board-square:hover .piece-svg {
+      transform: scale(1.04);
+    }
+    /* Chess.com Vertical Evaluation Bar */
+    .eval-bar-shell {
+      width: 32px;
+      min-width: 32px;
+      border-radius: 6px;
+      border: 1px solid #383530;
+      overflow: hidden;
+      position: relative;
+      background-color: #1b1a17;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+      user-select: none;
+    }
+    .eval-bar-white {
+      position: absolute;
+      left: 0;
+      right: 0;
+      background: linear-gradient(180deg, #f2efe9 0%, #eeeed2 100%);
+      transition: height 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .eval-bar-midline {
+      position: absolute;
+      top: 50%;
+      left: 0;
+      right: 0;
+      height: 1px;
+      background-color: rgba(129, 182, 76, 0.65);
+      z-index: 5;
+      pointer-events: none;
+    }
+    .eval-bar-label {
+      position: absolute;
+      left: 0;
+      right: 0;
+      text-align: center;
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      z-index: 10;
+      padding: 0 1px;
+      line-height: 1;
+      pointer-events: none;
+      transition: top 0.25s ease, bottom 0.25s ease, color 0.25s ease;
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-[#161512] text-[#f2efe9] antialiased selection:bg-[#81b64c]/30 selection:text-[#f2efe9]">
+
+  <!-- TOP HEADER & ARCHIVE FETCH CONTROLS -->
+  <header class="border-b border-[#383530] bg-[#21201c] sticky top-0 z-30 shadow-card">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-4">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <!-- Brand -->
+        <div class="flex items-center gap-3.5">
+          <div class="w-11 h-11 rounded-xl bg-[#769656] border-b-4 border-[#5d8734] flex items-center justify-center shadow-sm text-white text-2xl shrink-0">
+            ♞
+          </div>
+          <div>
+            <div class="flex flex-wrap items-center gap-2.5">
+              <h1 class="font-serif text-xl sm:text-2xl font-bold tracking-tight text-[#f2efe9]">
+                Chess.com Opening Analyzer & Prep Studio
+              </h1>
+              <span id="cacheBadge" class="hidden text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-[#769656]/20 text-[#9cd164] border border-[#769656]/40">
+                Cached (12h)
+              </span>
+              <span id="engineStatusPill" class="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-[#262421] text-[#9cd164] border border-[#383530]">
+                ⚡ Eval Bar Active
+              </span>
+            </div>
+            <p class="text-xs text-[#9e998e] mt-0.5">
+              Scout Opponents, Evaluate Positions Live, Pick Your Opening Weapon & Drill Repertoire Lines
+            </p>
+          </div>
+        </div>
+
+        <!-- Quick Presets -->
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="text-xs font-medium text-[#9e998e] mr-1">Featured IDs:</span>
+          <button type="button" onclick="selectPreset('Hikaru')" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[#262421] hover:bg-[#322f2b] text-[#f2efe9] border border-[#383530] transition">Hikaru</button>
+          <button type="button" onclick="selectPreset('MagnusCarlsen')" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[#262421] hover:bg-[#322f2b] text-[#f2efe9] border border-[#383530] transition">MagnusCarlsen</button>
+          <button type="button" onclick="selectPreset('GothamChess')" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[#262421] hover:bg-[#322f2b] text-[#f2efe9] border border-[#383530] transition">GothamChess</button>
+          <button type="button" onclick="selectPreset('DanielNaroditsky')" class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-[#262421] hover:bg-[#322f2b] text-[#f2efe9] border border-[#383530] transition">DanielNaroditsky</button>
+        </div>
+      </div>
+
+      <!-- Query Form -->
+      <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-3 items-end">
+        <!-- Username Input -->
+        <div class="lg:col-span-3">
+          <label for="usernameInput" class="block text-xs font-semibold text-[#9e998e] mb-1">Chess.com Username</label>
+          <input
+            id="usernameInput"
+            type="text"
+            value="Hikaru"
+            placeholder="Enter Chess.com ID..."
+            onkeydown="if(event.key==='Enter') startAnalysis(false)"
+            class="w-full rounded-xl bg-[#161512] border border-[#383530] px-3.5 py-2 text-sm font-medium text-[#f2efe9] placeholder-[#757067] focus:outline-none focus:ring-2 focus:ring-[#81b64c] focus:bg-[#1c1a17]"
+          />
+        </div>
+
+        <!-- Archive Depth Presets + Select -->
+        <div class="lg:col-span-4">
+          <div class="flex items-center justify-between mb-1">
+            <label for="monthsSelect" class="text-xs font-semibold text-[#9e998e]">Archive Depth</label>
+            <div class="flex gap-1">
+              <button type="button" onclick="setMonthsPreset(3)" class="month-pill text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-[#262421] hover:bg-[#322f2b] text-[#9e998e] border border-[#383530]">3M</button>
+              <button type="button" onclick="setMonthsPreset(6)" class="month-pill text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-[#769656] text-white border border-[#769656]">6M</button>
+              <button type="button" onclick="setMonthsPreset(12)" class="month-pill text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-[#262421] hover:bg-[#322f2b] text-[#9e998e] border border-[#383530]">12M</button>
+              <button type="button" onclick="setMonthsPreset(24)" class="month-pill text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-[#262421] hover:bg-[#322f2b] text-[#9e998e] border border-[#383530]">24M</button>
+              <button type="button" onclick="setMonthsPreset(999)" class="month-pill text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-[#262421] hover:bg-[#322f2b] text-[#9e998e] border border-[#383530]">ALL</button>
+            </div>
+          </div>
+          <select
+            id="monthsSelect"
+            onchange="syncMonthPills()"
+            class="w-full rounded-xl bg-[#161512] border border-[#383530] px-3 py-2 text-sm font-medium text-[#f2efe9] focus:outline-none focus:ring-2 focus:ring-[#81b64c]"
+          >
+            <option value="3">Last 3 Months</option>
+            <option value="6" selected>Last 6 Months</option>
+            <option value="12">Last 12 Months</option>
+            <option value="24">Last 24 Months</option>
+            <option value="999">All Available Archives</option>
+          </select>
+        </div>
+
+        <!-- Max Games Cap -->
+        <div class="lg:col-span-2">
+          <label for="maxGamesSelect" class="block text-xs font-semibold text-[#9e998e] mb-1">Max Games Cap</label>
+          <select
+            id="maxGamesSelect"
+            class="w-full rounded-xl bg-[#161512] border border-[#383530] px-3 py-2 text-sm font-medium text-[#f2efe9] focus:outline-none focus:ring-2 focus:ring-[#81b64c]"
+          >
+            <option value="500">500 Games</option>
+            <option value="1500" selected>1,500 Games</option>
+            <option value="3000">3,000 Games</option>
+            <option value="999999">Unlimited (All)</option>
+          </select>
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="lg:col-span-3 flex gap-2">
+          <button
+            id="analyzeBtn"
+            type="button"
+            onclick="startAnalysis(false)"
+            class="btn-chess-cta flex-1 rounded-xl font-bold text-sm px-4 py-2 shadow-sm flex items-center justify-center gap-2"
+          >
+            <span>Analyze Player</span>
+          </button>
+          <button
+            id="forceRefreshBtn"
+            type="button"
+            onclick="startAnalysis(true)"
+            title="Bypass 12-hour cache and fetch fresh archives"
+            class="rounded-xl bg-[#262421] hover:bg-[#322f2b] text-[#f2efe9] border border-[#383530] text-xs font-semibold px-3 py-2 transition shrink-0"
+          >
+            Force Refresh
+          </button>
+        </div>
+      </div>
+
+      <!-- Sequential Download & Chunk Parsing Progress Bar -->
+      <div id="progressWrapper" class="hidden mt-3">
+        <div class="flex flex-wrap justify-between text-xs text-[#9e998e] font-medium mb-1 gap-2">
+          <span id="progressText">Connecting to Chess.com Public API...</span>
+          <span id="progressStats" class="font-mono font-semibold text-[#9cd164]">0%</span>
+        </div>
+        <div class="w-full h-2.5 bg-[#161512] rounded-full overflow-hidden border border-[#383530]">
+          <div id="progressBar" class="h-full bg-[#81b64c] transition-all duration-200 rounded-full" style="width: 0%"></div>
+        </div>
+      </div>
+
+      <!-- Status / Error Banner -->
+      <div id="alertBanner" class="hidden mt-3 rounded-xl px-4 py-2.5 text-xs font-medium flex items-center justify-between">
+        <span id="alertMessage"></span>
+        <button type="button" onclick="hideAlert()" class="ml-4 text-[#9e998e] hover:text-[#f2efe9] font-bold">✕</button>
+      </div>
+    </div>
+  </header>
+
+  <!-- MAIN WORKSPACE -->
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- PLAYER PROFILE CARD & TIME FORMAT SWITCHER BAR -->
+    <section aria-label="Player Profile and Time Format Selector" class="space-y-3">
+      <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5">
+          <img
+            id="playerAvatar"
+            src="https://placehold.co/40x40/769656/f2efe9?text=♞"
+            onerror="this.src='https://placehold.co/40x40/769656/f2efe9?text=♞'"
+            alt="Player Avatar"
+            class="w-8 h-8 rounded-lg border border-[#383530] object-cover bg-[#262421]"
+          />
+          <div>
+            <span id="playerBannerName" class="text-sm font-bold text-[#f2efe9]">Hikaru</span>
+            <span id="playerBannerMeta" class="text-xs text-[#9e998e] ml-2">Select a time format below to isolate all charts & predictions</span>
+          </div>
+        </div>
+        <span id="activeFormatIndicator" class="text-xs font-mono font-semibold px-3 py-1 rounded-full bg-[#769656]/20 text-[#9cd164] border border-[#769656]/40 self-start sm:self-auto">
+          Active: All Formats
+        </span>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3" id="formatSelectorGrid">
+        <!-- All Formats Card -->
+        <button
+          type="button"
+          id="fmt-card-all"
+          onclick="selectTimeFormat('all')"
+          class="fmt-card text-left rounded-2xl bg-[#2a2d24] border-2 border-[#81b64c] shadow-card p-3.5 transition relative overflow-hidden col-span-2 sm:col-span-1"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-[#9cd164] flex items-center gap-1.5">🌐 All Formats</span>
+            <span class="text-[10px] font-mono font-semibold px-2 py-0.5 rounded bg-[#769656] text-white">Combined</span>
+          </div>
+          <div id="fmt-count-all" class="mt-2 text-lg font-extrabold font-mono text-[#f2efe9]">0 games</div>
+          <div id="fmt-sub-all" class="text-[11px] text-[#9e998e] mt-0.5">Combined Win: 0.0%</div>
+        </button>
+
+        <!-- Rapid Card -->
+        <button
+          type="button"
+          id="fmt-card-rapid"
+          onclick="selectTimeFormat('rapid')"
+          class="fmt-card text-left rounded-2xl bg-[#262421] border border-[#383530] hover:border-[#769656] shadow-card p-3.5 transition relative overflow-hidden"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-[#f2efe9] flex items-center gap-1.5">⏱️ Rapid</span>
+            <span id="fmt-rating-rapid" class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-[#161512] text-[#9cd164] border border-[#383530]">—</span>
+          </div>
+          <div id="fmt-count-rapid" class="mt-2 text-lg font-extrabold font-mono text-[#f2efe9]">0 games</div>
+          <div id="fmt-sub-rapid" class="text-[11px] text-[#9e998e] mt-0.5">Peak: — &bull; Win: 0%</div>
+        </button>
+
+        <!-- Blitz Card -->
+        <button
+          type="button"
+          id="fmt-card-blitz"
+          onclick="selectTimeFormat('blitz')"
+          class="fmt-card text-left rounded-2xl bg-[#262421] border border-[#383530] hover:border-[#769656] shadow-card p-3.5 transition relative overflow-hidden"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-[#f2efe9] flex items-center gap-1.5">⚡ Blitz</span>
+            <span id="fmt-rating-blitz" class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-[#161512] text-[#9cd164] border border-[#383530]">—</span>
+          </div>
+          <div id="fmt-count-blitz" class="mt-2 text-lg font-extrabold font-mono text-[#f2efe9]">0 games</div>
+          <div id="fmt-sub-blitz" class="text-[11px] text-[#9e998e] mt-0.5">Peak: — &bull; Win: 0%</div>
+        </button>
+
+        <!-- Bullet Card -->
+        <button
+          type="button"
+          id="fmt-card-bullet"
+          onclick="selectTimeFormat('bullet')"
+          class="fmt-card text-left rounded-2xl bg-[#262421] border border-[#383530] hover:border-[#769656] shadow-card p-3.5 transition relative overflow-hidden"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-[#f2efe9] flex items-center gap-1.5">🚀 Bullet</span>
+            <span id="fmt-rating-bullet" class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-[#161512] text-[#9cd164] border border-[#383530]">—</span>
+          </div>
+          <div id="fmt-count-bullet" class="mt-2 text-lg font-extrabold font-mono text-[#f2efe9]">0 games</div>
+          <div id="fmt-sub-bullet" class="text-[11px] text-[#9e998e] mt-0.5">Peak: — &bull; Win: 0%</div>
+        </button>
+
+        <!-- Daily Card -->
+        <button
+          type="button"
+          id="fmt-card-daily"
+          onclick="selectTimeFormat('daily')"
+          class="fmt-card text-left rounded-2xl bg-[#262421] border border-[#383530] hover:border-[#769656] shadow-card p-3.5 transition relative overflow-hidden"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-bold text-[#f2efe9] flex items-center gap-1.5">📅 Daily</span>
+            <span id="fmt-rating-daily" class="text-xs font-mono font-bold px-2 py-0.5 rounded bg-[#161512] text-[#9cd164] border border-[#383530]">—</span>
+          </div>
+          <div id="fmt-count-daily" class="mt-2 text-lg font-extrabold font-mono text-[#f2efe9]">0 games</div>
+          <div id="fmt-sub-daily" class="text-[11px] text-[#9e998e] mt-0.5">Peak: — &bull; Win: 0%</div>
+        </button>
+      </div>
+    </section>
+
+    <!-- FORMAT-SPECIFIC KPI STRIP -->
+    <section id="kpiSection" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <div class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-4">
+        <div class="text-xs font-semibold text-[#9e998e]" id="kpiRatingTitle">Format Rating</div>
+        <div id="kpiRatingValue" class="mt-1 text-xl font-bold text-[#f2efe9] font-mono">—</div>
+        <div id="kpiRatingSub" class="text-[11px] text-[#9cd164] font-mono font-medium mt-0.5">Peak: —</div>
+      </div>
+
+      <div class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-4">
+        <div class="text-xs font-semibold text-[#9e998e]">Games in Format</div>
+        <div id="kpiGamesCount" class="mt-1 text-xl font-bold text-[#f2efe9] font-mono">0</div>
+        <div id="kpiGamesSplit" class="text-[11px] text-[#9e998e] font-mono mt-0.5">0 White / 0 Black</div>
+      </div>
+
+      <div class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-4">
+        <div class="flex items-center justify-between text-xs font-semibold text-[#9e998e]">
+          <span>Win / Draw / Loss</span>
+          <span id="kpiWinPct" class="font-mono font-bold text-[#9cd164]">0.0%</span>
+        </div>
+        <div class="mt-2 w-full h-2.5 rounded-full bg-[#161512] overflow-hidden flex border border-[#383530]">
+          <div id="kpiBarWin" class="bg-[#81b64c] transition-all" style="width: 0%"></div>
+          <div id="kpiBarDraw" class="bg-[#8c877d] transition-all" style="width: 0%"></div>
+          <div id="kpiBarLoss" class="bg-[#e05252] transition-all" style="width: 0%"></div>
+        </div>
+        <div id="kpiWDLText" class="text-[11px] text-[#9e998e] font-mono mt-1.5">0W / 0D / 0L</div>
+      </div>
+
+      <div class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-4">
+        <div class="text-xs font-semibold text-[#9e998e]">♔ Top White Opening</div>
+        <div id="kpiTopWhite" class="mt-1 text-sm font-bold text-[#f2efe9] line-clamp-1">—</div>
+        <div id="kpiTopWhiteSub" class="text-[11px] text-[#9cd164] font-mono font-medium mt-0.5">0 games &bull; 0% Win</div>
+      </div>
+
+      <div class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-4">
+        <div class="text-xs font-semibold text-[#9e998e]">♚ Top Black Opening</div>
+        <div id="kpiTopBlack" class="mt-1 text-sm font-bold text-[#f2efe9] line-clamp-1">—</div>
+        <div id="kpiTopBlackSub" class="text-[11px] text-[#9cd164] font-mono font-medium mt-0.5">0 games &bull; 0% Win</div>
+      </div>
+    </section>
+
+    <!-- NAVIGATION TABS -->
+    <nav class="flex flex-wrap gap-2 border-b border-[#383530] pb-3">
+      <button
+        type="button"
+        data-tab="predictor"
+        onclick="switchTab('predictor')"
+        class="tab-btn active px-4 py-2 rounded-xl text-sm font-bold bg-[#769656] text-white shadow-sm transition"
+      >
+        🔮 Opening Move Predictor
+      </button>
+      <button
+        type="button"
+        data-tab="prep"
+        onclick="switchTab('prep')"
+        class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-[#262421] text-[#9e998e] hover:text-[#f2efe9] hover:bg-[#322f2b] border border-[#383530] transition flex items-center gap-1.5"
+      >
+        <span>🎯 Prep Studio & Opening Selector</span>
+        <span id="prepTabBadge" class="text-[10px] font-mono font-bold px-1.5 py-0.2 rounded bg-[#161512] text-[#9cd164] border border-[#383530]">3</span>
+      </button>
+      <button
+        type="button"
+        data-tab="analytics"
+        onclick="switchTab('analytics')"
+        class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-[#262421] text-[#9e998e] hover:text-[#f2efe9] hover:bg-[#322f2b] border border-[#383530] transition"
+      >
+        📊 Opening Analytics
+      </button>
+      <button
+        type="button"
+        data-tab="repertoire"
+        onclick="switchTab('repertoire')"
+        class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-[#262421] text-[#9e998e] hover:text-[#f2efe9] hover:bg-[#322f2b] border border-[#383530] transition"
+      >
+        📋 Full Repertoire Table
+      </button>
+      <button
+        type="button"
+        data-tab="weaknesses"
+        onclick="switchTab('weaknesses')"
+        class="tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-[#262421] text-[#9e998e] hover:text-[#f2efe9] hover:bg-[#322f2b] border border-[#383530] transition"
+      >
+        🧠 Mistake Scanner
+      </button>
+    </nav>
+
+    <!-- =================================================================== -->
+    <!-- TAB 1: OPENING MOVE PREDICTOR (WITH LEFT-SIDE EVALUATION BAR)       -->
+    <!-- =================================================================== -->
+    <section id="tab-predictor" class="tab-panel space-y-5">
+      <!-- Predictor Controls Bar -->
+      <div class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <span class="text-xs font-bold uppercase tracking-wider text-[#9e998e]">Target Side:</span>
+          <div class="inline-flex rounded-xl bg-[#161512] p-1 border border-[#383530]">
+            <button
+              type="button"
+              id="btnTargetWhite"
+              onclick="setTargetColor('White')"
+              class="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#769656] text-white shadow-sm transition"
+            >
+              ♔ Target Plays White
+            </button>
+            <button
+              type="button"
+              id="btnTargetBlack"
+              onclick="setTargetColor('Black')"
+              class="px-3.5 py-1.5 rounded-lg text-xs font-semibold text-[#9e998e] hover:text-[#f2efe9] transition"
+            >
+              ♚ Target Plays Black
+            </button>
+          </div>
+        </div>
+
+        <!-- SAN Line Loader -->
+        <div class="flex flex-1 max-w-xl gap-2">
+          <input
+            id="sanLineInput"
+            type="text"
+            placeholder="Paste SAN moves (e.g., 1. e4 c5 2. Nf3 d6)"
+            onkeydown="if(event.key==='Enter') loadCustomSanLine()"
+            class="flex-1 rounded-xl bg-[#161512] border border-[#383530] px-3 py-1.5 text-xs font-mono text-[#f2efe9] placeholder-[#757067] focus:outline-none focus:ring-2 focus:ring-[#81b64c]"
+          />
+          <button
+            type="button"
+            onclick="loadCustomSanLine()"
+            class="rounded-xl bg-[#769656] hover:bg-[#81b64c] px-3.5 py-1.5 text-xs font-bold text-white transition"
+          >
+            Load Line
+          </button>
+        </div>
+
+        <!-- Board Controls -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onclick="toggleBoardFlip()"
+            class="rounded-xl bg-[#161512] hover:bg-[#322f2b] border border-[#383530] px-3 py-1.5 text-xs font-semibold text-[#f2efe9] transition"
+          >
+            ⇅ Flip
+          </button>
+          <button
+            type="button"
+            onclick="undoBoardMove()"
+            class="rounded-xl bg-[#161512] hover:bg-[#322f2b] border border-[#383530] px-3 py-1.5 text-xs font-semibold text-[#f2efe9] transition"
+          >
+            ⬅ Undo
+          </button>
+          <button
+            type="button"
+            onclick="resetBoard()"
+            class="rounded-xl bg-[#161512] hover:bg-[#322f2b] border border-[#383530] px-3 py-1.5 text-xs font-semibold text-[#f2efe9] transition"
+          >
+            ↺ Reset
+          </button>
+        </div>
+      </div>
+
+      <!-- Board & Predictions Split -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <!-- Left: Vertical Evaluation Bar + 8x8 Classic Green & Beige Chessboard -->
+        <div class="lg:col-span-5 rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-4 flex flex-col items-center">
+          <div class="w-full flex items-center justify-between mb-3">
+            <span id="boardTopLabel" class="text-xs font-bold text-[#9e998e]">Opponent (Black)</span>
+            <span id="turnBadge" class="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-[#769656]/20 text-[#9cd164] border border-[#769656]/40">
+              White to move
+            </span>
+          </div>
+
+          <!-- Eval Bar + Chessboard Container -->
+          <div class="w-full flex items-stretch justify-center gap-2.5">
+            <!-- Left Vertical Evaluation Bar -->
+            <div id="predEvalBar" class="eval-bar-shell" title="Position Evaluation Bar">
+              <div class="eval-bar-midline"></div>
+              <div id="predEvalFill" class="eval-bar-white" style="bottom: 0; height: 53%;"></div>
+              <span id="predEvalLabel" class="eval-bar-label" style="bottom: 6px; color: #161512;">+0.2</span>
+            </div>
+
+            <!-- 8x8 Chessboard -->
+            <div class="flex-1 max-w-[365px] aspect-square rounded-lg overflow-hidden border-2 border-[#383530] shadow-board">
+              <div id="chessBoardGrid" class="grid grid-cols-8 grid-rows-8 w-full h-full"></div>
+            </div>
+          </div>
+
+          <!-- Advantage Status Strip Beneath Board -->
+          <div class="w-full mt-3 rounded-xl bg-[#161512] border border-[#383530] px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span id="predEvalVerdict" class="text-xs font-bold text-[#f2efe9]">= Equal Position</span>
+            </div>
+            <div class="flex items-center gap-2 text-[11px] font-mono">
+              <span id="predEvalBest" class="px-2 py-0.5 rounded bg-[#262421] border border-[#383530] text-[#9cd164] font-semibold">Best: e4</span>
+              <span id="predEvalDepth" class="text-[#9e998e]">Depth 12</span>
+            </div>
+          </div>
+
+          <div class="w-full flex items-center justify-between mt-2.5">
+            <span id="boardBottomLabel" class="text-xs font-bold text-[#9cd164]">Target Player (White)</span>
+            <span class="text-[11px] text-[#757067]">Click pieces or candidate moves</span>
+          </div>
+        </div>
+
+        <!-- Right: Format-Specific Move Tree + Cross-Format Habit Hint -->
+        <div class="lg:col-span-7 rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-5 space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#383530]">
+            <div>
+              <h2 id="predictorHeading" class="font-serif text-lg font-bold text-[#f2efe9]">Predicted Next Moves</h2>
+              <p id="predictorSubheading" class="text-xs text-[#9e998e] mt-0.5">Historical probabilities for the selected time format</p>
+            </div>
+            <div id="sampleSizeBadge" class="text-xs font-mono font-semibold px-3 py-1 rounded-lg bg-[#161512] border border-[#383530] text-[#f2efe9]">
+              0 games
+            </div>
+          </div>
+
+          <!-- Current PGN Line -->
+          <div class="rounded-xl bg-[#161512] border border-[#383530] px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div class="text-xs font-mono font-semibold text-[#f2efe9] overflow-x-auto whitespace-nowrap" id="currentPgnLine">
+              Starting Position
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span id="detectedOpeningTag" class="text-[11px] font-medium text-[#9cd164]"></span>
+              <button
+                type="button"
+                onclick="savePredictorLineToPrep()"
+                class="px-2.5 py-1 rounded-lg bg-[#769656]/20 hover:bg-[#769656] text-[#9cd164] hover:text-white border border-[#769656]/40 text-[11px] font-bold transition"
+              >
+                + Save Line to Prep Studio
+              </button>
+            </div>
+          </div>
+
+          <!-- Cross-Format Habit Hint Box -->
+          <div id="crossFormatHintBox" class="hidden rounded-xl bg-[#769656]/15 border border-[#769656]/40 px-4 py-3 text-xs text-[#f2efe9] flex items-start gap-2.5">
+            <span class="text-base leading-none">💡</span>
+            <div>
+              <span class="font-bold text-[#9cd164]">Cross-Format Habit Shift:</span>
+              <span id="crossFormatHintText"></span>
+            </div>
+          </div>
+
+          <!-- Candidate Moves List -->
+          <div id="predictionsContainer" class="space-y-2.5 max-h-[430px] overflow-y-auto pr-1">
+            <div class="text-center py-10 text-sm text-[#757067]">
+              Analyze a Chess.com ID to populate the opening prediction tree.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 2: PREP STUDIO & SMART OPENING SELECTOR                         -->
+    <!-- =================================================================== -->
+    <section id="tab-prep" class="tab-panel hidden space-y-6">
+
+      <!-- SECTION A: SMART OPENING SELECTOR ("WHICH OPENING SHOULD I PLAY?") -->
+      <div class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-5 space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-[#383530] pb-4">
+          <div>
+            <div class="flex items-center gap-2">
+              <h2 class="font-serif text-lg font-bold text-[#f2efe9]">🧭 Smart Opening Selector &mdash; Decide Which Opening to Play</h2>
+              <span id="selectorTargetBadge" class="text-[11px] font-mono font-semibold px-2.5 py-0.5 rounded-full bg-[#769656]/20 text-[#9cd164] border border-[#769656]/40">
+                Scouting: Hikaru
+              </span>
+            </div>
+            <p class="text-xs text-[#9e998e] mt-0.5">
+              Compare scouted opponent vulnerabilities, your comfort weapons, surprise lines, or curated tournament templates
+            </p>
+          </div>
+
+          <!-- Selector Controls -->
+          <div class="flex flex-wrap items-center gap-2.5">
+            <div>
+              <label for="selMyColor" class="block text-[10px] font-bold uppercase tracking-wider text-[#9e998e] mb-1">I Am Playing</label>
+              <select
+                id="selMyColor"
+                onchange="renderOpeningRecommendations()"
+                class="rounded-xl bg-[#161512] border border-[#383530] px-3 py-1.5 text-xs font-bold text-[#f2efe9] focus:outline-none focus:ring-2 focus:ring-[#81b64c]"
+              >
+                <option value="White">♔ White</option>
+                <option value="Black">♚ Black</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="selFormat" class="block text-[10px] font-bold uppercase tracking-wider text-[#9e998e] mb-1">Format</label>
+              <select
+                id="selFormat"
+                onchange="renderOpeningRecommendations()"
+                class="rounded-xl bg-[#161512] border border-[#383530] px-3 py-1.5 text-xs font-bold text-[#f2efe9] focus:outline-none focus:ring-2 focus:ring-[#81b64c]"
+              >
+                <option value="all">🌐 All Formats</option>
+                <option value="rapid">⏱️ Rapid</option>
+                <option value="blitz">⚡ Blitz</option>
+                <option value="bullet">🚀 Bullet</option>
+                <option value="daily">📅 Daily</option>
+              </select>
+            </div>
+
+            <div>
+              <label for="selStrategy" class="block text-[10px] font-bold uppercase tracking-wider text-[#9e998e] mb-1">Decision Strategy</label>
+              <select
+                id="selStrategy"
+                onchange="renderOpeningRecommendations()"
+                class="rounded-xl bg-[#161512] border border-[#383530] px-3 py-1.5 text-xs font-bold text-[#9cd164] focus:outline-none focus:ring-2 focus:ring-[#81b64c]"
+              >
+                <option value="exploit">🎯 Exploit Scouted Player Weaknesses</option>
+                <option value="comfort">🏆 High Win-Rate Comfort Weapons</option>
+                <option value="surprise">⚡ Surprise / Offbeat Lines (Low Sample)</option>
+                <option value="templates">📚 Curated Tournament Templates</option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div id="recommendationsGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+
+      <!-- SECTION B: SAVED PREPARATIONS MANAGER + INTERACTIVE WORKBENCH & DRILL MODE -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- Left Column: Saved Preparations Library (4 cols) -->
+        <div class="lg:col-span-4 rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-4 space-y-3.5">
+          <div class="flex items-center justify-between border-b border-[#383530] pb-3">
+            <div>
+              <h3 class="font-serif text-base font-bold text-[#f2efe9]">📂 My Saved Preparations</h3>
+              <p class="text-[11px] text-[#9e998e]">Stored locally in your browser</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button
+                type="button"
+                onclick="createNewPrep()"
+                class="btn-chess-cta rounded-xl px-3 py-1.5 text-xs font-bold shadow-sm"
+              >
+                + New Prep
+              </button>
+              <button
+                type="button"
+                onclick="togglePgnImportBox()"
+                title="Import PGN or JSON backup"
+                class="rounded-xl bg-[#161512] hover:bg-[#322f2b] border border-[#383530] px-2.5 py-1.5 text-xs font-semibold text-[#f2efe9] transition"
+              >
+                Import
+              </button>
+              <button
+                type="button"
+                onclick="exportAllPrepsJson()"
+                title="Export all preparations as JSON"
+                class="rounded-xl bg-[#161512] hover:bg-[#322f2b] border border-[#383530] px-2.5 py-1.5 text-xs font-semibold text-[#9cd164] transition"
+              >
+                Export
+              </button>
+            </div>
+          </div>
+
+          <!-- Collapsible PGN / JSON Import Box -->
+          <div id="pgnImportBox" class="hidden rounded-xl bg-[#161512] border border-[#383530] p-3 space-y-2">
+            <label for="importTextArea" class="block text-[11px] font-bold text-[#9cd164]">Paste PGN Moves or Prep JSON Backup:</label>
+            <textarea
+              id="importTextArea"
+              rows="3"
+              placeholder="1. e4 c5 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6"
+              class="w-full rounded-lg bg-[#21201c] border border-[#383530] p-2 text-xs font-mono text-[#f2efe9] placeholder-[#757067] focus:outline-none focus:ring-1 focus:ring-[#81b64c]"
+            ></textarea>
+            <div class="flex justify-end gap-2">
+              <button type="button" onclick="togglePgnImportBox()" class="px-2.5 py-1 rounded-lg text-xs text-[#9e998e] hover:text-[#f2efe9]">Cancel</button>
+              <button type="button" onclick="confirmImportPrep()" class="px-3 py-1 rounded-lg bg-[#769656] text-white text-xs font-bold">Load & Save</button>
+            </div>
+          </div>
+
+          <!-- Library Filters -->
+          <div class="grid grid-cols-3 gap-2">
+            <select
+              id="prepFilterColor"
+              onchange="renderPrepLibrary()"
+              class="rounded-lg bg-[#161512] border border-[#383530] px-2 py-1.5 text-[11px] font-semibold text-[#f2efe9] focus:outline-none focus:ring-1 focus:ring-[#81b64c]"
+            >
+              <option value="All">All Colors</option>
+              <option value="White">♔ White</option>
+              <option value="Black">♚ Black</option>
+            </select>
+            <select
+              id="prepFilterFormat"
+              onchange="renderPrepLibrary()"
+              class="rounded-lg bg-[#161512] border border-[#383530] px-2 py-1.5 text-[11px] font-semibold text-[#f2efe9] focus:outline-none focus:ring-1 focus:ring-[#81b64c]"
+            >
+              <option value="All">All Formats</option>
+              <option value="Rapid">Rapid</option>
+              <option value="Blitz">Blitz</option>
+              <option value="Bullet">Bullet</option>
+              <option value="Classical">Classical</option>
+            </select>
+            <select
+              id="prepFilterStatus"
+              onchange="renderPrepLibrary()"
+              class="rounded-lg bg-[#161512] border border-[#383530] px-2 py-1.5 text-[11px] font-semibold text-[#f2efe9] focus:outline-none focus:ring-1 focus:ring-[#81b64c]"
+            >
+              <option value="All">All Statuses</option>
+              <option value="Ready to Play">✅ Ready</option>
+              <option value="Testing">🧪 Testing</option>
+              <option value="Needs Study">📖 Study</option>
+            </select>
+          </div>
+
+          <!-- Saved Prep Cards List -->
+          <div id="prepLibraryList" class="space-y-2.5 max-h-[560px] overflow-y-auto pr-1"></div>
+        </div>
+
+        <!-- Right Column: Interactive Prep Workbench & Active Recall Drill Mode (8 cols) -->
+        <div class="lg:col-span-8 rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-5 space-y-4">
+
+          <!-- Prep Metadata Header Form -->
+          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 pb-4 border-b border-[#383530]">
+            <div class="sm:col-span-5">
+              <label for="prepTitleInput" class="block text-[10px] font-bold uppercase tracking-wider text-[#9e998e] mb-1">Preparation Title</label>
+              <input
+                id="prepTitleInput"
+                type="text"
+                onchange="updateActivePrepMeta()"
+                placeholder="e.g., Anti-Sicilian Alapin Weapon"
+                class="w-full rounded-xl bg-[#161512] border border-[#383530] px-3 py-1.5 text-xs font-bold text-[#f2efe9] focus:outline-none focus:ring-2 focus:ring-[#81b64c]"
+              />
+            </div>
+
+            <div class="sm:col-span-2">
+              <label for="prepColorSelect" class="block text-[10px] font-bold uppercase tracking-wider text-[#9e998e] mb-1">My Side</label>
+              <select
+                id="prepColorSelect"
+                onchange="updateActivePrepMeta(true)"
+                class="w-full rounded-xl bg-[#161512] border border-[#383530] px-2.5 py-1.5 text-xs font-bold text-[#f2efe9] focus:outline-none focus:ring-2 focus:ring-[#81b64c]"
+              >
+                <option value="White">♔ White</option>
+                <option value="Black">♚ Black</option>
+              </select>
+            </div>
+
+            <div class="sm:col-span-2">
+              <label for="prepFormatSelect" class="block text-[10px] font-bold uppercase tracking-wider text-[#9e998e] mb-1">Format</label>
+              <select
+                id="prepFormatSelect"
+                onchange="updateActivePrepMeta()"
+                class="w-full rounded-xl bg-[#161512] border border-[#383530] px-2.5 py-1.5 text-xs font-bold text-[#f2efe9] focus:outline-none focus:ring-2 focus:ring-[#81b64c]"
+              >
+                <option value="Rapid">Rapid</option>
+                <option value="Blitz">Blitz</option>
+                <option value="Bullet">Bullet</option>
+                <option value="Classical">Classical</option>
+                <option value="All">All</option>
+              </select>
+            </div>
+
+            <div class="sm:col-span-3">
+              <label for="prepStatusSelect" class="block text-[10px] font-bold uppercase tracking-wider text-[#9e998e] mb-1">Readiness Status</label>
+              <select
+                id="prepStatusSelect"
+                onchange="updateActivePrepMeta()"
+                class="w-full rounded-xl bg-[#161512] border border-[#383530] px-2.5 py-1.5 text-xs font-bold text-[#9cd164] focus:outline-none focus:ring-2 focus:ring-[#81b64c]"
+              >
+                <option value="Ready to Play">✅ Ready to Play</option>
+                <option value="Testing">🧪 Testing</option>
+                <option value="Needs Study">📖 Needs Study</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Workbench Action Toolbar (Drill Mode Toggle & Export PGN) -->
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                id="toggleDrillBtn"
+                onclick="togglePrepDrillMode()"
+                class="rounded-xl bg-[#769656]/20 hover:bg-[#769656] text-[#9cd164] hover:text-white border border-[#769656]/50 px-3.5 py-1.5 text-xs font-bold transition flex items-center gap-1.5"
+              >
+                <span>🧠 Test My Memory (Drill Mode)</span>
+              </button>
+              <button
+                type="button"
+                onclick="copyActivePrepPgn()"
+                class="rounded-xl bg-[#161512] hover:bg-[#322f2b] border border-[#383530] px-3 py-1.5 text-xs font-semibold text-[#f2efe9] transition"
+              >
+                📋 Copy PGN
+              </button>
+              <button
+                type="button"
+                onclick="deleteActivePrep()"
+                class="rounded-xl bg-[#e05252]/15 hover:bg-[#e05252]/30 border border-[#e05252]/35 px-3 py-1.5 text-xs font-semibold text-[#f08080] transition"
+              >
+                Delete
+              </button>
+            </div>
+
+            <span id="prepSavedToast" class="text-[11px] font-mono text-[#9cd164] opacity-0 transition-opacity">
+              ✓ Saved automatically
+            </span>
+          </div>
+
+          <!-- Active Recall Drill Mode Banner (Shown when Drilling) -->
+          <div id="drillModeBanner" class="hidden rounded-xl bg-[#769656]/15 border border-[#769656]/50 p-3.5 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="px-2 py-0.5 rounded bg-[#769656] text-white text-[11px] font-bold">DRILL ACTIVE</span>
+                <span id="drillPromptText" class="text-xs font-bold text-[#f2efe9]">Play your prepared move on the board!</span>
+              </div>
+              <div class="flex items-center gap-3 text-xs font-mono">
+                <span id="drillScoreLabel" class="text-[#9cd164] font-bold">Accuracy: 100% (0/0)</span>
+                <button type="button" onclick="showDrillHint()" class="px-2.5 py-1 rounded-lg bg-[#161512] hover:bg-[#322f2b] border border-[#383530] text-[#f2efe9] font-semibold">
+                  💡 Hint
+                </button>
+                <button type="button" onclick="restartDrill()" class="px-2.5 py-1 rounded-lg bg-[#161512] hover:bg-[#322f2b] border border-[#383530] text-[#9cd164] font-semibold">
+                  ↺ Restart
+                </button>
+              </div>
+            </div>
+            <div id="drillFeedbackText" class="text-xs text-[#d6d1c7]"></div>
+          </div>
+
+          <!-- Workbench Split: Eval Bar + Dedicated Prep Staunton Board + Move Timeline & Notes -->
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+
+            <!-- Dedicated Prep Chessboard with Left-Side Evaluation Bar (5 cols) -->
+            <div class="md:col-span-5 flex flex-col items-center space-y-2.5">
+              <div class="w-full flex items-stretch justify-center gap-2">
+                <!-- Left Vertical Evaluation Bar -->
+                <div id="prepEvalBar" class="eval-bar-shell" title="Preparation Line Evaluation">
+                  <div class="eval-bar-midline"></div>
+                  <div id="prepEvalFill" class="eval-bar-white" style="bottom: 0; height: 53%;"></div>
+                  <span id="prepEvalLabel" class="eval-bar-label" style="bottom: 6px; color: #161512;">+0.2</span>
+                </div>
+
+                <div class="flex-1 max-w-[290px] aspect-square rounded-lg overflow-hidden border-2 border-[#383530] shadow-board">
+                  <div id="prepBoardGrid" class="grid grid-cols-8 grid-rows-8 w-full h-full"></div>
+                </div>
+              </div>
+
+              <!-- Prep Advantage Verdict Strip -->
+              <div class="w-full max-w-[330px] rounded-lg bg-[#161512] border border-[#383530] px-2.5 py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                <span id="prepEvalVerdict" class="font-bold text-[#f2efe9] truncate">= Equal Position</span>
+                <span id="prepEvalBest" class="font-mono text-[#9cd164] shrink-0">Best: e4</span>
+              </div>
+
+              <!-- Step Navigation Bar -->
+              <div class="w-full max-w-[330px] grid grid-cols-5 gap-1.5">
+                <button type="button" onclick="stepPrepPly(0)" title="Start Position" class="rounded-lg bg-[#161512] hover:bg-[#322f2b] border border-[#383530] py-1.5 text-xs font-bold text-[#f2efe9]">|&lt;</button>
+                <button type="button" onclick="stepPrepPly(appState.prep.currentPly - 1)" title="Previous Move" class="rounded-lg bg-[#161512] hover:bg-[#322f2b] border border-[#383530] py-1.5 text-xs font-bold text-[#f2efe9]">&lt;</button>
+                <button type="button" onclick="stepPrepPly(appState.prep.currentPly + 1)" title="Next Move" class="rounded-lg bg-[#161512] hover:bg-[#322f2b] border border-[#383530] py-1.5 text-xs font-bold text-[#f2efe9]">&gt;</button>
+                <button type="button" onclick="stepPrepPly(getActivePrepMoves().length)" title="Final Move" class="rounded-lg bg-[#161512] hover:bg-[#322f2b] border border-[#383530] py-1.5 text-xs font-bold text-[#f2efe9]">&gt;|</button>
+                <button type="button" onclick="truncatePrepAtCurrentPly()" title="Trim moves after current position" class="rounded-lg bg-[#161512] hover:bg-[#e05252]/20 border border-[#383530] py-1.5 text-[11px] font-semibold text-[#f08080]">Trim</button>
+              </div>
+              <p class="text-[11px] text-[#757067] text-center">Click pieces on the board to record or extend your line</p>
+            </div>
+
+            <!-- Right Side of Workbench: Move Sequence, Position Notes & Live Opponent Cross-Check (7 cols) -->
+            <div class="md:col-span-7 space-y-3.5">
+
+              <!-- Clickable Move Chips Timeline -->
+              <div class="rounded-xl bg-[#161512] border border-[#383530] p-3">
+                <div class="flex items-center justify-between mb-2">
+                  <span class="text-[11px] font-bold uppercase tracking-wider text-[#9e998e]">Prepared Move Sequence</span>
+                  <span id="prepPlyIndicator" class="text-[11px] font-mono text-[#9cd164]">Ply 0 / 0</span>
+                </div>
+                <div id="prepMovesTimeline" class="flex flex-wrap gap-1.5 max-h-[110px] overflow-y-auto"></div>
+              </div>
+
+              <!-- Position-Specific Tactical Note & Plan Editor -->
+              <div class="rounded-xl bg-[#161512] border border-[#383530] p-3 space-y-2">
+                <div class="flex items-center justify-between">
+                  <label for="prepPositionNoteInput" class="text-[11px] font-bold uppercase tracking-wider text-[#9cd164]">
+                    📝 Tactical Plan / Note for Current Position
+                  </label>
+                  <span id="prepNoteMoveBadge" class="text-[11px] font-mono text-[#9e998e]">Starting Position</span>
+                </div>
+                <textarea
+                  id="prepPositionNoteInput"
+                  rows="3"
+                  oninput="saveCurrentPositionNote()"
+                  placeholder="Write your strategic plan, trap idea, or key reminder for this exact board position..."
+                  class="w-full rounded-lg bg-[#21201c] border border-[#383530] p-2.5 text-xs text-[#f2efe9] placeholder-[#757067] focus:outline-none focus:ring-1 focus:ring-[#81b64c]"
+                ></textarea>
+              </div>
+
+              <!-- Live Scouted Player Cross-Check Card -->
+              <div class="rounded-xl bg-[#769656]/12 border border-[#769656]/40 p-3.5 space-y-2">
+                <div class="flex items-center justify-between">
+                  <span class="text-xs font-bold text-[#9cd164]" id="prepScoutHeader">🔍 Live Scouted Opponent Check</span>
+                  <span class="text-[10px] font-mono text-[#9e998e]" id="prepScoutFormatTag">Active Format</span>
+                </div>
+                <div id="prepScoutBody" class="text-xs text-[#d6d1c7]">
+                  Step to any move in your preparation to verify whether your scouted Chess.com opponent plays into this position.
+                </div>
+              </div>
+
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 3: OPENING ANALYTICS & FORMAT COMPARISON                        -->
+    <!-- =================================================================== -->
+    <section id="tab-analytics" class="tab-panel hidden space-y-6">
+      <div class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="font-serif text-lg font-bold text-[#f2efe9]">Opening Frequency & Win-Rate Analytics</h2>
+          <p class="text-xs text-[#9e998e]">Visualizing top lines and outcome distributions for the selected time format</p>
+        </div>
+        <div class="inline-flex rounded-xl bg-[#161512] p-1 border border-[#383530]">
+          <button type="button" id="anaColorAll" onclick="setAnalyticsColorFilter('All')" class="px-3 py-1.5 rounded-lg text-xs font-bold bg-[#769656] text-white transition">All Colors</button>
+          <button type="button" id="anaColorWhite" onclick="setAnalyticsColorFilter('White')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-[#9e998e] hover:text-[#f2efe9] transition">♔ White Only</button>
+          <button type="button" id="anaColorBlack" onclick="setAnalyticsColorFilter('Black')" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-[#9e998e] hover:text-[#f2efe9] transition">♚ Black Only</button>
+        </div>
+      </div>
+
+      <div id="analyticsChartsGrid" class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div id="whiteChartCard" class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-5">
+          <h3 id="whiteChartTitle" class="font-serif text-base font-bold text-[#f2efe9] mb-4">♔ Top 10 White Openings</h3>
+          <div class="h-[360px]">
+            <canvas id="whiteOpeningsChart"></canvas>
+          </div>
+        </div>
+
+        <div id="blackChartCard" class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-5">
+          <h3 id="blackChartTitle" class="font-serif text-base font-bold text-[#f2efe9] mb-4">♚ Top 10 Black Openings</h3>
+          <div class="h-[360px]">
+            <canvas id="blackOpeningsChart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- Cross-Format Comparison Matrix -->
+      <div class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card overflow-hidden">
+        <div class="p-4 border-b border-[#383530]">
+          <h3 class="font-serif text-base font-bold text-[#f2efe9]">Cross-Format Repertoire Comparison Matrix</h3>
+          <p class="text-xs text-[#9e998e] mt-0.5">Click any row to switch the entire dashboard to that time control</p>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse">
+            <thead>
+              <tr class="border-b border-[#383530] text-[11px] font-bold uppercase tracking-wider text-[#9e998e] bg-[#21201c]">
+                <th class="py-3 px-4">Time Format</th>
+                <th class="py-3 px-4 text-right">Rating</th>
+                <th class="py-3 px-4 text-right">Games</th>
+                <th class="py-3 px-4 text-right">Win %</th>
+                <th class="py-3 px-4">Favorite White Opening</th>
+                <th class="py-3 px-4 text-right">White Score</th>
+                <th class="py-3 px-4">Favorite Black Opening</th>
+                <th class="py-3 px-4 text-right">Black Score</th>
+              </tr>
+            </thead>
+            <tbody id="crossFormatMatrixBody" class="divide-y divide-[#383530] text-xs"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 4: FULL REPERTOIRE TABLE                                        -->
+    <!-- =================================================================== -->
+    <section id="tab-repertoire" class="tab-panel hidden space-y-4">
+      <div class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div class="flex flex-wrap items-center gap-2.5 flex-1">
+          <input
+            id="repSearchInput"
+            type="text"
+            oninput="renderRepertoireTable()"
+            placeholder="Search opening name or ECO code (e.g., B90, Sicilian, Ruy Lopez)..."
+            class="w-full sm:w-80 rounded-xl bg-[#161512] border border-[#383530] px-3.5 py-2 text-xs text-[#f2efe9] placeholder-[#757067] focus:outline-none focus:ring-2 focus:ring-[#81b64c]"
+          />
+          <select
+            id="repColorSelect"
+            onchange="renderRepertoireTable()"
+            class="rounded-xl bg-[#161512] border border-[#383530] px-3 py-2 text-xs font-semibold text-[#f2efe9] focus:outline-none focus:ring-2 focus:ring-[#81b64c]"
+          >
+            <option value="All">All Colors</option>
+            <option value="White">♔ White</option>
+            <option value="Black">♚ Black</option>
+          </select>
+          <span id="repCountLabel" class="text-xs font-mono text-[#9e998e]">0 opening lines</span>
+        </div>
+
+        <button
+          type="button"
+          onclick="exportRepertoireCSV()"
+          class="rounded-xl bg-[#769656] hover:bg-[#81b64c] text-white px-4 py-2 text-xs font-bold transition shrink-0"
+        >
+          ⬇ Export CSV
+        </button>
+      </div>
+
+      <div class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card overflow-hidden">
+        <div class="overflow-x-auto max-h-[560px]">
+          <table class="w-full text-left border-collapse">
+            <thead class="sticky top-0 z-10 bg-[#21201c] border-b border-[#383530] text-[11px] font-bold uppercase tracking-wider text-[#9e998e]">
+              <tr>
+                <th class="py-3 px-4 cursor-pointer hover:text-[#f2efe9]" onclick="sortRepertoire('color')">Color ⇅</th>
+                <th class="py-3 px-4 cursor-pointer hover:text-[#f2efe9]" onclick="sortRepertoire('eco')">ECO ⇅</th>
+                <th class="py-3 px-4 cursor-pointer hover:text-[#f2efe9]" onclick="sortRepertoire('name')">Opening Name ⇅</th>
+                <th class="py-3 px-4 text-right cursor-pointer hover:text-[#f2efe9]" onclick="sortRepertoire('games')">Games ⇅</th>
+                <th class="py-3 px-4 text-right cursor-pointer hover:text-[#f2efe9]" onclick="sortRepertoire('share')">Share ⇅</th>
+                <th class="py-3 px-4 text-right cursor-pointer hover:text-[#f2efe9]" onclick="sortRepertoire('winPct')">Win % ⇅</th>
+                <th class="py-3 px-4 text-right cursor-pointer hover:text-[#f2efe9]" onclick="sortRepertoire('drawPct')">Draw % ⇅</th>
+                <th class="py-3 px-4 text-right cursor-pointer hover:text-[#f2efe9]" onclick="sortRepertoire('lossPct')">Loss % ⇅</th>
+                <th class="py-3 px-4 text-right cursor-pointer hover:text-[#f2efe9]" onclick="sortRepertoire('avgOppRating')">Avg Opp ⇅</th>
+                <th class="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="repertoireTableBody" class="divide-y divide-[#383530] text-xs"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- =================================================================== -->
+    <!-- TAB 5: MISTAKE & BLUNDER SCANNER (WITH LEFT-SIDE EVALUATION BAR)    -->
+    <!-- =================================================================== -->
+    <section id="tab-weaknesses" class="tab-panel hidden space-y-6">
+      <!-- Statistical Opening Weaknesses -->
+      <div class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-5 space-y-4">
+        <div class="flex items-center justify-between border-b border-[#383530] pb-3">
+          <div>
+            <h2 id="weaknessHeading" class="font-serif text-lg font-bold text-[#f2efe9]">🎯 Lowest Win-Rate Openings</h2>
+            <p class="text-xs text-[#9e998e]">Statistical target lines where the analyzed player struggles most</p>
+          </div>
+        </div>
+        <div id="weaknessesGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+
+      <!-- Early Opening Tactical Mistake Scanner + Side Mini-Board with Eval Bar -->
+      <div class="rounded-2xl bg-[#262421] border border-[#383530] shadow-card p-5 space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#383530] pb-4">
+          <div>
+            <h2 class="font-serif text-lg font-bold text-[#f2efe9]">🧠 Early Opening Mistake & Blunder Scanner</h2>
+            <p class="text-xs text-[#9e998e]">Audits the first 14 plies of recent games in the active format to uncover tactical drops</p>
+          </div>
+
+          <div class="flex items-center gap-2.5">
+            <select
+              id="scanCountSelect"
+              class="rounded-xl bg-[#161512] border border-[#383530] px-3 py-2 text-xs font-semibold text-[#f2efe9] focus:outline-none focus:ring-2 focus:ring-[#81b64c]"
+            >
+              <option value="10">Scan Last 10 Games</option>
+              <option value="20" selected>Scan Last 20 Games</option>
+              <option value="35">Scan Last 35 Games</option>
+              <option value="50">Scan Last 50 Games</option>
+            </select>
+            <button
+              id="scanBlundersBtn"
+              type="button"
+              onclick="runOpeningMistakeScan()"
+              class="btn-chess-cta rounded-xl px-4 py-2 text-xs font-bold shadow-sm"
+            >
+              Run Mistake Scan
+            </button>
+          </div>
+        </div>
+
+        <div id="scanStatusBar" class="hidden rounded-xl bg-[#161512] border border-[#383530] px-4 py-2.5 text-xs font-mono text-[#9cd164]">
+          Scanning opening moves...
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <!-- Left: Mistake List (7 cols) -->
+          <div id="blunderResultsContainer" class="lg:col-span-7 space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
+            <div class="text-center py-10 text-xs text-[#757067]">
+              Click <strong class="text-[#9cd164]">Run Mistake Scan</strong> to audit early opening mistakes.
+            </div>
+          </div>
+
+          <!-- Right: Interactive Mistake Position Board with Left-Side Eval Bar (5 cols) -->
+          <div class="lg:col-span-5 rounded-2xl bg-[#161512] border border-[#383530] p-4 flex flex-col items-center space-y-3">
+            <div class="w-full flex items-center justify-between">
+              <span class="text-xs font-bold text-[#f2efe9]">Blunder Position Inspector</span>
+              <span id="previewBadge" class="text-[11px] font-mono font-bold px-2.5 py-0.5 rounded bg-[#262421] text-[#f08080] border border-[#383530]">
+                Select a mistake
+              </span>
+            </div>
+
+            <!-- Eval Bar + Mini Board Container -->
+            <div class="w-full flex items-stretch justify-center gap-2">
+              <!-- Left Vertical Evaluation Bar -->
+              <div id="miniEvalBar" class="eval-bar-shell" title="Position Evaluation After Move">
+                <div class="eval-bar-midline"></div>
+                <div id="miniEvalFill" class="eval-bar-white" style="bottom: 0; height: 53%;"></div>
+                <span id="miniEvalLabel" class="eval-bar-label" style="bottom: 6px; color: #161512;">+0.2</span>
+              </div>
+
+              <div class="flex-1 max-w-[275px] aspect-square rounded-lg overflow-hidden border-2 border-[#383530] shadow-board">
+                <div id="miniBoardGrid" class="grid grid-cols-8 grid-rows-8 w-full h-full"></div>
+              </div>
+            </div>
+
+            <!-- Verdict Strip -->
+            <div class="w-full rounded-lg bg-[#262421] border border-[#383530] px-3 py-1.5 flex items-center justify-between text-[11px]">
+              <span id="miniEvalVerdict" class="font-bold text-[#f2efe9]">= Equal Position</span>
+              <span id="miniEvalBest" class="font-mono text-[#9cd164]">Best: —</span>
+            </div>
+
+            <p id="previewCaption" class="text-xs text-[#9e998e] text-center leading-relaxed">
+              Click any detected mistake on the left to inspect the exact board position.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script>
+    // =========================================================================
+    // GLOBAL APPLICATION STATE & CONSTANTS
+    // =========================================================================
+    const FORMATS = ['all', 'rapid', 'blitz', 'bullet', 'daily'];
+    const FORMAT_LABELS = {
+      all: 'All Formats',
+      rapid: 'Rapid',
+      blitz: 'Blitz',
+      bullet: 'Bullet',
+      daily: 'Daily'
+    };
+    const MAX_PLIES = 18;
+
+    function createEmptyFormatBucket() {
+      return {
+        games: [],
+        transitions: { White: {}, Black: {} },
+        repertoireList: [],
+        stats: {
+          total: 0,
+          wins: 0,
+          draws: 0,
+          losses: 0,
+          whiteGames: 0,
+          blackGames: 0,
+          topWhite: null,
+          topBlack: null
+        }
+      };
+    }
+
+    const appState = {
+      username: 'Hikaru',
+      profileInfo: {
+        avatar: 'https://placehold.co/40x40/769656/f2efe9?text=♞',
+        title: 'GM',
+        name: 'Hikaru'
+      },
+      profileStats: {
+        rapid: { current: null, best: null },
+        blitz: { current: null, best: null },
+        bullet: { current: null, best: null },
+        daily: { current: null, best: null }
+      },
+      activeFormat: 'all',
+      byFormat: {
+        all: createEmptyFormatBucket(),
+        rapid: createEmptyFormatBucket(),
+        blitz: createEmptyFormatBucket(),
+        bullet: createEmptyFormatBucket(),
+        daily: createEmptyFormatBucket()
+      },
+      targetColor: 'White',
+      boardFlipped: false,
+      boardChess: new Chess(),
+      selectedSquare: null,
+      analyticsColorFilter: 'All',
+      repSortKey: 'games',
+      repSortAsc: false,
+      charts: {
+        white: null,
+        black: null
+      }
+    };
+
+    // Classic Staunton Vector Chess Pieces (High-contrast Ivory & Charcoal)
+    const PIECE_SVGS = {
+      wP: `<svg class="piece-svg" viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#fffdf9" stroke="#1c1a17" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+      wR: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="#fffdf9" stroke="#1c1a17" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12 36v-4h21v4H12zM11 14V9h4v2h5V9h5v2h5V9h4v5"/><path d="M34 14l-3 3H14l-3-3"/><path d="M31 17v12.5H14V17"/><path d="M31 29.5l1.5 2.5h-20l1.5-2.5"/><path d="M11 14h23" fill="none" stroke-linejoin="miter"/></g></svg>`,
+      wN: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="none" stroke="#1c1a17" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#fffdf9"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#fffdf9"/><path d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0z" fill="#1c1a17"/><path d="M14.933 15.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5z" fill="#1c1a17"/></g></svg>`,
+      wB: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="none" stroke="#1c1a17" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="#fffdf9" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke-linejoin="miter"/></g></svg>`,
+      wQ: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="#fffdf9" stroke="#1c1a17" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM24.5 7.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM41 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM16 8.5a2 2 0 1 1-4 0 2 2 0 1 1 4 0zM33 9a2 2 0 1 1-4 0 2 2 0 1 1 4 0z"/><path d="M9 26c8.5-1.5 21-1.5 27 0l2-12-7 11V11l-5.5 13.5-3-15-3 15-5.5-14V25L7 14l2 12z" stroke-linecap="butt"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/><path d="M11.5 30c3.5-1 18.5-1 22 0M12 33.5c6-1 15-1 21 0" fill="none"/></g></svg>`,
+      wK: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="none" stroke="#1c1a17" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6M20 8h5" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#fffdf9" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#fffdf9"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0"/></g></svg>`,
+      bP: `<svg class="piece-svg" viewBox="0 0 45 45"><path d="M22.5 9c-2.21 0-4 1.79-4 4 0 .89.29 1.71.78 2.38C17.33 16.5 16 18.59 16 21c0 2.03.94 3.84 2.41 5.03-3 1.06-7.41 5.55-7.41 13.47h23c0-7.92-4.41-12.41-7.41-13.47 1.47-1.19 2.41-3 2.41-5.03 0-2.41-1.33-4.5-3.28-5.62.49-.67.78-1.49.78-2.38 0-2.21-1.79-4-4-4z" fill="#23211e" stroke="#11100e" stroke-width="1.8" stroke-linecap="round"/></svg>`,
+      bR: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="#23211e" stroke="#11100e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 39h27v-3H9v3zM12.5 32l1.5-2.5h17l1.5 2.5h-20zM12 36v-4h21v4H12z" stroke-linecap="butt"/><path d="M14 29.5v-13h17v13H14z" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M14 16.5L11 14h23l-3 2.5H14zM11 14V9h4v2h5V9h5v2h5V9h4v5H11z" stroke-linecap="butt"/><path d="M12 35.5h21M13 31.5h19M14 29.5h17M14 16.5h17M11 14h23" fill="none" stroke="#ece9e1" stroke-width="1.1" stroke-linejoin="miter"/></g></svg>`,
+      bN: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="none" stroke="#11100e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10c10.5 1 16.5 8 16 29H15c0-9 10-6.5 8-21" fill="#23211e"/><path d="M24 18c.38 2.91-5.55 7.37-8 9-3 2-2.82 4.34-5 4-1.042-.94 1.41-3.04 0-3-1 0 .19 1.23-1 2-1 0-4.003 1-4-4 0-2 6-12 6-12s1.89-1.9 2-3.5c-.73-.994-.5-2-.5-3 1-1 3 2.5 3 2.5h2s.78-1.992 2.5-3c1 0 1 3 1 3" fill="#23211e"/><path d="M9.5 25.5a.5.5 0 1 1-1 0 .5.5 0 1 1 1 0z" fill="#ece9e1" stroke="#ece9e1"/><path d="M14.933 15.75a.5 1.5 30 1 1-.866-.5.5 1.5 30 1 1 .866.5z" fill="#ece9e1" stroke="#ece9e1"/><path d="M24.55 10.4l-.45 1.45.5.15c3.15 1 5.65 2.49 7.9 6.75S35.75 29.06 35.25 39l-.05.5h2.25l.05-.5c.5-10.06-.88-16.85-3.25-21.34-2.37-4.49-5.79-6.64-9.19-7.16l-.51-.1z" fill="#ece9e1" stroke="none"/></g></svg>`,
+      bB: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="none" stroke="#11100e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g fill="#23211e" stroke-linecap="butt"><path d="M9 36c3.39-.97 10.11.43 13.5-2 3.39 2.43 10.11 1.03 13.5 2 0 0 1.65.54 3 2-.68.97-1.65.99-3 .5-3.39-.97-10.11.46-13.5-1-3.39 1.46-10.11.03-13.5 1-1.354.49-2.323.47-3-.5 1.354-1.94 3-2 3-2z"/><path d="M15 32c2.5 2.5 12.5 2.5 15 0 .5-1.5 0-2 0-2 0-2.5-2.5-4-2.5-4 5.5-1.5 6-11.5-5-15.5-11 4-10.5 14-5 15.5 0 0-2.5 1.5-2.5 4 0 0-.5.5 0 2z"/><path d="M25 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0z"/></g><path d="M17.5 26h10M15 30h15m-7.5-14.5v5M20 18h5" stroke="#ece9e1" stroke-width="1.3" stroke-linejoin="miter"/></g></svg>`,
+      bQ: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="#23211e" stroke="#11100e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><g stroke="none"><circle cx="6" cy="12" r="2.75"/><circle cx="14" cy="9" r="2.75"/><circle cx="22.5" cy="8" r="2.75"/><circle cx="31" cy="9" r="2.75"/><circle cx="39" cy="12" r="2.75"/></g><path d="M9 26c8.5-1.5 21-1.5 27 0l2.5-12.5L31 25l-.3-14.1-5.2 13.6-3-14.5-3 14.5-5.2-13.6L14 25 6.5 13.5 9 26z" stroke-linecap="butt"/><path d="M9 26c0 2 1.5 2 2.5 4 1 1.5 1 1 .5 3.5-1.5 1-1.5 2.5-1.5 2.5-1.5 1.5.5 2.5.5 2.5 6.5 1 16.5 1 23 0 0 0 1.5-1 0-2.5 0 0 .5-1.5-1-2.5-.5-2.5-.5-2 .5-3.5 1-2 2.5-2 2.5-4-8.5-1.5-18.5-1.5-27 0z" stroke-linecap="butt"/><path d="M11 38.5a35 35 1 0 0 23 0" fill="none" stroke-linecap="butt"/><path d="M11 29a35 35 1 0 1 23 0M12.5 31.5h20M11.5 34.5a35 35 1 0 0 22 0M10.5 37.5a35 35 1 0 0 24 0" fill="none" stroke="#ece9e1" stroke-width="1.1"/></g></svg>`,
+      bK: `<svg class="piece-svg" viewBox="0 0 45 45"><g fill="none" stroke="#11100e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22.5 11.63V6" stroke-linejoin="miter"/><path d="M22.5 25s4.5-7.5 3-10.5c0 0-1-2.5-3-2.5s-3 2.5-3 2.5c-1.5 3 3 10.5 3 10.5" fill="#23211e" stroke-linecap="butt" stroke-linejoin="miter"/><path d="M11.5 37c5.5 3.5 15.5 3.5 21 0v-7s9-4.5 6-10.5c-4-6.5-13.5-3.5-16 4V27v-3.5c-3.5-7.5-13-10.5-16-4-3 6 5 10 5 10V37z" fill="#23211e"/><path d="M20 8h5" stroke-linejoin="miter"/><path d="M32 29.5s8.5-4 6.03-9.65C34.15 14 25 18 22.5 24.5l.01 2.1-.01-2.1C20 18 9.906 14 6.997 19.85c-2.497 5.65 4.853 9 4.853 9" stroke="#ece9e1" stroke-width="1.1"/><path d="M11.5 30c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0m-21 3.5c5.5-3 15.5-3 21 0" stroke="#ece9e1" stroke-width="1.1"/></g></svg>`
+    };
+
+    // =========================================================================
+    // HYBRID EVALUATION ENGINE (STOCKFISH WEB WORKER + PESTO ALPHA-BETA)
+    // =========================================================================
+    const OPENING_BOOK_PRIORS = {
+      '': { cp: 20, best: 'e4' },
+      'e4': { cp: 22, best: 'c5' },
+      'd4': { cp: 24, best: 'Nf6' },
+      'c4': { cp: 18, best: 'e5' },
+      'Nf3': { cp: 18, best: 'd5' },
+      'e4 e5': { cp: 24, best: 'Nf3' },
+      'e4 e5 Nf3': { cp: 26, best: 'Nc6' },
+      'e4 e5 Nf3 Nc6': { cp: 24, best: 'Bb5' },
+      'e4 e5 Nf3 Nc6 Bb5': { cp: 28, best: 'a6' },
+      'e4 e5 Nf3 Nc6 Bc4': { cp: 20, best: 'Bc5' },
+      'e4 e5 Nf3 Nc6 Bc4 Bc5': { cp: 18, best: 'c3' },
+      'e4 c5': { cp: 20, best: 'Nf3' },
+      'e4 c5 Nf3': { cp: 22, best: 'd6' },
+      'e4 c5 Nf3 d6': { cp: 24, best: 'd4' },
+      'e4 c5 Nf3 d6 d4 cxd4 Nxd4 Nf6 Nc3 a6': { cp: 22, best: 'Be3' },
+      'e4 c6': { cp: 26, best: 'd4' },
+      'e4 c6 d4 d5': { cp: 25, best: 'Nc3' },
+      'e4 e6': { cp: 25, best: 'd4' },
+      'e4 e6 d4 d5': { cp: 24, best: 'Nc3' },
+      'd4 d5': { cp: 22, best: 'c4' },
+      'd4 d5 c4': { cp: 26, best: 'e6' },
+      'd4 d5 Bf4': { cp: 14, best: 'Nf6' },
+      'd4 Nf6': { cp: 22, best: 'c4' },
+      'd4 Nf6 c4 g6': { cp: 28, best: 'Nc3' },
+      'e4 e5 f4': { cp: -35, best: 'exf4' },
+      'e4 e5 Qh5': { cp: -45, best: 'Nc6' },
+      'f3 e5 g4': { cp: -9999, best: 'Qh4#' }
+    };
+
+    const PESTO_PIECE_VAL = { p: 100, n: 320, b: 335, r: 500, q: 920, k: 20000 };
+    const PST_PAWN = [
+       0,  0,  0,  0,  0,  0,  0,  0,
+      50, 50, 50, 50, 50, 50, 50, 50,
+      10, 10, 20, 32, 32, 20, 10, 10,
+       5,  5, 10, 28, 28, 10,  5,  5,
+       0,  0,  0, 24, 24,  0,  0,  0,
+       5, -5,-10,  0,  0,-10, -5,  5,
+       5, 10, 10,-22,-22, 10, 10,  5,
+       0,  0,  0,  0,  0,  0,  0,  0
+    ];
+    const PST_KNIGHT = [
+      -50,-40,-30,-30,-30,-30,-40,-50,
+      -40,-20,  0,  0,  0,  0,-20,-40,
+      -30,  0, 12, 16, 16, 12,  0,-30,
+      -30,  5, 16, 22, 22, 16,  5,-30,
+      -30,  0, 16, 22, 22, 16,  0,-30,
+      -30,  5, 12, 16, 16, 12,  5,-30,
+      -40,-20,  0,  5,  5,  0,-20,-40,
+      -50,-40,-30,-30,-30,-30,-40,-50
+    ];
+    const PST_BISHOP = [
+      -20,-10,-10,-10,-10,-10,-10,-20,
+      -10,  0,  0,  0,  0,  0,  0,-10,
+      -10,  0,  8, 12, 12,  8,  0,-10,
+      -10,  6,  6, 12, 12,  6,  6,-10,
+      -10,  0, 12, 12, 12, 12,  0,-10,
+      -10, 12, 12, 12, 12, 12, 12,-10,
+      -10,  6,  0,  0,  0,  0,  6,-10,
+      -20,-10,-10,-10,-10,-10,-10,-20
+    ];
+    const PST_KING = [
+      -30,-40,-40,-50,-50,-40,-40,-30,
+      -30,-40,-40,-50,-50,-40,-40,-30,
+      -30,-40,-40,-50,-50,-40,-40,-30,
+      -30,-40,-40,-50,-50,-40,-40,-30,
+      -20,-30,-30,-40,-40,-30,-30,-20,
+      -10,-20,-20,-20,-20,-20,-20,-10,
+       20, 20,  0,  0,  0,  0, 20, 20,
+       20, 30, 10,  0,  0, 10, 30, 20
+    ];
+
+    function evaluateBoardWhitePerspective(chessObj) {
+      if (chessObj.in_checkmate()) {
+        return {
+          cp: chessObj.turn() === 'w' ? -10000 : 10000,
+          mate: chessObj.turn() === 'w' ? -0 : 0,
+          isCheckmate: true,
+          isDraw: false
+        };
+      }
+      if (chessObj.in_draw() || chessObj.in_stalemate() || chessObj.in_threefold_repetition()) {
+        return { cp: 0, mate: null, isCheckmate: false, isDraw: true };
+      }
+
+      const board = chessObj.board();
+      let whiteScore = 0;
+      let blackScore = 0;
+      let wBishops = 0;
+      let bBishops = 0;
+
+      for (let r = 0; r < 8; r++) {
+        for (let f = 0; f < 8; f++) {
+          const cell = board[r][f];
+          if (!cell) continue;
+          const isW = cell.color === 'w';
+          const sqIdx = isW ? r * 8 + f : (7 - r) * 8 + f;
+          let val = PESTO_PIECE_VAL[cell.type] || 0;
+
+          if (cell.type === 'p') val += PST_PAWN[sqIdx];
+          else if (cell.type === 'n') val += PST_KNIGHT[sqIdx];
+          else if (cell.type === 'b') {
+            val += PST_BISHOP[sqIdx];
+            if (isW) wBishops++;
+            else bBishops++;
+          } else if (cell.type === 'k') {
+            val += PST_KING[sqIdx];
+          }
+
+          if (isW) whiteScore += val;
+          else blackScore += val;
+        }
+      }
+
+      if (wBishops >= 2) whiteScore += 30;
+      if (bBishops >= 2) blackScore += 30;
+      // Small tempo bonus for side to move
+      if (chessObj.turn() === 'w') whiteScore += 12;
+      else blackScore += 12;
+
+      return { cp: whiteScore - blackScore, mate: null, isCheckmate: false, isDraw: false };
+    }
+
+    function alphaBetaSearchWhite(chessObj, depth, alpha, beta, maximizingWhite) {
+      if (depth === 0 || chessObj.game_over()) {
+        return { score: evaluateBoardWhitePerspective(chessObj).cp, bestSan: null };
+      }
+
+      const moves = chessObj.moves({ verbose: true });
+      // Order captures & checks first for fast pruning
+      moves.sort((a, b) => (b.captured ? 10 : 0) - (a.captured ? 10 : 0));
+
+      let bestSan = moves[0] ? moves[0].san : null;
+
+      if (maximizingWhite) {
+        let maxEval = -Infinity;
+        for (const mv of moves) {
+          chessObj.move(mv.san);
+          if (chessObj.in_checkmate()) {
+            chessObj.undo();
+            return { score: 9900 + depth * 10, bestSan: mv.san };
+          }
+          const res = alphaBetaSearchWhite(chessObj, depth - 1, alpha, beta, false);
+          chessObj.undo();
+          if (res.score > maxEval) {
+            maxEval = res.score;
+            bestSan = mv.san;
+          }
+          alpha = Math.max(alpha, res.score);
+          if (beta <= alpha) break;
+        }
+        return { score: maxEval, bestSan };
+      } else {
+        let minEval = Infinity;
+        for (const mv of moves) {
+          chessObj.move(mv.san);
+          if (chessObj.in_checkmate()) {
+            chessObj.undo();
+            return { score: -9900 - depth * 10, bestSan: mv.san };
+          }
+          const res = alphaBetaSearchWhite(chessObj, depth - 1, alpha, beta, true);
+          chessObj.undo();
+          if (res.score < minEval) {
+            minEval = res.score;
+            bestSan = mv.san;
+          }
+          beta = Math.min(beta, res.score);
+          if (beta <= alpha) break;
+        }
+        return { score: minEval, bestSan };
+      }
+    }
+
+    // Optional Real Stockfish Web Worker (enhances live depth asynchronously if browser allows Worker)
+    let sfWorker = null;
+    let sfWorkerReady = false;
+    let sfCurrentRequest = null;
+
+    function initStockfishWebWorker() {
+      try {
+        const workerCode = `importScripts('https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js');`;
+        const blob = new Blob([workerCode], { type: 'application/javascript' });
+        sfWorker = new Worker(URL.createObjectURL(blob));
+        sfWorker.onmessage = e => {
+          const line = typeof e.data === 'string' ? e.data : '';
+          if (line === 'uciok') {
+            sfWorkerReady = true;
+            const pill = document.getElementById('engineStatusPill');
+            if (pill) pill.textContent = '⚡ Stockfish 10 Live';
+          } else if (line.startsWith('info depth ') && line.includes(' score ') && sfCurrentRequest) {
+            const depthMatch = line.match(/depth (\d+)/);
+            const cpMatch = line.match(/score cp (-?\d+)/);
+            const mateMatch = line.match(/score mate (-?\d+)/);
+            const pvMatch = line.match(/ pv ([a-h1-8qrbn]{4,5})/);
+
+            const depth = depthMatch ? parseInt(depthMatch[1], 10) : 12;
+            const turnSign = sfCurrentRequest.turn === 'w' ? 1 : -1;
+
+            let whiteCp = null;
+            let mateIn = null;
+            if (mateMatch) {
+              mateIn = parseInt(mateMatch[1], 10) * turnSign;
+              whiteCp = mateIn > 0 ? 10000 : -10000;
+            } else if (cpMatch) {
+              whiteCp = parseInt(cpMatch[1], 10) * turnSign;
+            }
+
+            let bestSan = sfCurrentRequest.fallbackBest;
+            if (pvMatch) {
+              const uci = pvMatch[1];
+              const temp = new Chess(sfCurrentRequest.fen);
+              const mv = temp.move({ from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4] || 'q' });
+              if (mv) bestSan = mv.san;
+            }
+
+            if (whiteCp !== null && depth >= 8) {
+              applyEvalBarResult(sfCurrentRequest.targetPrefix, {
+                cp: whiteCp,
+                mate: mateIn,
+                isCheckmate: false,
+                isDraw: false,
+                bestMove: bestSan,
+                depth,
+                flipped: sfCurrentRequest.flipped
+              });
+            }
+          }
+        };
+        sfWorker.postMessage('uci');
+      } catch {
+        sfWorker = null;
+      }
+    }
+
+    function computePositionEval(chessObj) {
+      const staticCheck = evaluateBoardWhitePerspective(chessObj);
+      if (staticCheck.isCheckmate || staticCheck.isDraw) {
+        return { ...staticCheck, bestMove: '—', depth: 0 };
+      }
+
+      const historyKey = chessObj.history().join(' ');
+      if (OPENING_BOOK_PRIORS[historyKey]) {
+        const prior = OPENING_BOOK_PRIORS[historyKey];
+        return {
+          cp: prior.cp,
+          mate: null,
+          isCheckmate: false,
+          isDraw: false,
+          bestMove: prior.best,
+          depth: 14
+        };
+      }
+
+      const sim = new Chess(chessObj.fen());
+      const isWhiteTurn = sim.turn() === 'w';
+      const searchRes = alphaBetaSearchWhite(sim, 2, -Infinity, Infinity, isWhiteTurn);
+
+      let mateIn = null;
+      if (Math.abs(searchRes.score) >= 9800) {
+        mateIn = searchRes.score > 0 ? 1 : -1;
+      }
+
+      return {
+        cp: searchRes.score,
+        mate: mateIn,
+        isCheckmate: false,
+        isDraw: false,
+        bestMove: searchRes.bestSan || '—',
+        depth: 12
+      };
+    }
+
+    function applyEvalBarResult(prefix, evalData) {
+      const fillEl = document.getElementById(`${prefix}EvalFill`);
+      const labelEl = document.getElementById(`${prefix}EvalLabel`);
+      const verdictEl = document.getElementById(`${prefix}EvalVerdict`);
+      const bestEl = document.getElementById(`${prefix}EvalBest`);
+      const depthEl = document.getElementById(`${prefix}EvalDepth`);
+
+      if (!fillEl || !labelEl) return;
+
+      const { cp, mate, isCheckmate, isDraw, bestMove, depth, flipped } = evalData;
+
+      // Sigmoid win-probability formula calibrated to Chess.com / Lichess scale
+      let whitePercent = 50;
+      if (isCheckmate) {
+        whitePercent = cp > 0 ? 100 : 0;
+      } else if (isDraw) {
+        whitePercent = 50;
+      } else if (mate !== null && mate !== undefined) {
+        whitePercent = mate > 0 ? 97 : 3;
+      } else {
+        const clampedCp = Math.max(-1000, Math.min(1000, cp));
+        const rawWin = 50 + 50 * (2 / (1 + Math.exp(-0.00368208 * clampedCp)) - 1);
+        whitePercent = Math.max(4, Math.min(96, rawWin));
+      }
+
+      // Orientation-aware anchor: White fills from bottom when unflipped, from top when flipped
+      fillEl.style.height = `${whitePercent.toFixed(1)}%`;
+      if (flipped) {
+        fillEl.style.top = '0';
+        fillEl.style.bottom = 'auto';
+      } else {
+        fillEl.style.bottom = '0';
+        fillEl.style.top = 'auto';
+      }
+
+      // Numeric Score Formatting
+      let scoreText = '0.0';
+      if (isCheckmate) {
+        scoreText = cp > 0 ? '1-0' : '0-1';
+      } else if (isDraw) {
+        scoreText = '0.0';
+      } else if (mate !== null && mate !== undefined) {
+        scoreText = mate > 0 ? `M${Math.abs(mate)}` : `-M${Math.abs(mate)}`;
+      } else {
+        const pawns = cp / 100;
+        if (Math.abs(pawns) < 0.05) scoreText = '0.0';
+        else scoreText = pawns > 0 ? `+${pawns.toFixed(1)}` : pawns.toFixed(1);
+      }
+
+      labelEl.textContent = scoreText;
+
+      // Position numeric readout on the dominant side with high contrast
+      const whiteAhead = isCheckmate ? cp > 0 : mate !== null && mate !== undefined ? mate > 0 : cp >= 0;
+      if (whiteAhead) {
+        labelEl.style.color = '#161512';
+        if (flipped) {
+          labelEl.style.top = '6px';
+          labelEl.style.bottom = 'auto';
+        } else {
+          labelEl.style.bottom = '6px';
+          labelEl.style.top = 'auto';
+        }
+      } else {
+        labelEl.style.color = '#f2efe9';
+        if (flipped) {
+          labelEl.style.bottom = '6px';
+          labelEl.style.top = 'auto';
+        } else {
+          labelEl.style.top = '6px';
+          labelEl.style.bottom = 'auto';
+        }
+      }
+
+      // Human-Readable Verdict Strip
+      if (verdictEl) {
+        let verdict = '= Equal Position';
+        let verdictColor = 'text-[#f2efe9]';
+
+        if (isCheckmate) {
+          verdict = cp > 0 ? '# Checkmate — White Wins' : '# Checkmate — Black Wins';
+          verdictColor = cp > 0 ? 'text-[#9cd164]' : 'text-[#f08080]';
+        } else if (isDraw) {
+          verdict = '½ Drawn Position';
+          verdictColor = 'text-[#9e998e]';
+        } else if (mate !== null && mate !== undefined) {
+          verdict = mate > 0 ? `# White has Mate in ${Math.abs(mate)}` : `# Black has Mate in ${Math.abs(mate)}`;
+          verdictColor = mate > 0 ? 'text-[#9cd164]' : 'text-[#f08080]';
+        } else if (cp >= 250) {
+          verdict = '+- White is winning';
+          verdictColor = 'text-[#9cd164]';
+        } else if (cp >= 110) {
+          verdict = '± White has a clear advantage';
+          verdictColor = 'text-[#9cd164]';
+        } else if (cp >= 40) {
+          verdict = '⩲ White is slightly better';
+          verdictColor = 'text-[#9cd164]';
+        } else if (cp <= -250) {
+          verdict = '-+ Black is winning';
+          verdictColor = 'text-[#f08080]';
+        } else if (cp <= -110) {
+          verdict = '∓ Black has a clear advantage';
+          verdictColor = 'text-[#f08080]';
+        } else if (cp <= -40) {
+          verdict = '⩱ Black is slightly better';
+          verdictColor = 'text-[#f08080]';
+        }
+
+        verdictEl.textContent = verdict;
+        verdictEl.className = `font-bold truncate ${verdictColor}`;
+      }
+
+      if (bestEl) {
+        bestEl.textContent = `Best: ${bestMove || '—'}`;
+      }
+      if (depthEl && depth > 0) {
+        depthEl.textContent = `Depth ${depth}`;
+      }
+    }
+
+    function evaluateAndRenderBar(prefix, chessObj, flipped = false, useAsyncStockfish = false) {
+      const result = computePositionEval(chessObj);
+      applyEvalBarResult(prefix, { ...result, flipped });
+
+      if (useAsyncStockfish && sfWorker && sfWorkerReady && !result.isCheckmate && !result.isDraw) {
+        sfCurrentRequest = {
+          targetPrefix: prefix,
+          fen: chessObj.fen(),
+          turn: chessObj.turn(),
+          flipped,
+          fallbackBest: result.bestMove
+        };
+        sfWorker.postMessage('stop');
+        sfWorker.postMessage(`position fen ${chessObj.fen()}`);
+        sfWorker.postMessage('go depth 14');
+      }
+    }
+
+    // =========================================================================
+    // INDEXEDDB 12-HOUR CACHE HELPERS
+    // =========================================================================
+    const IDB_NAME = 'ChessOpeningAnalyzerCacheV2';
+    const IDB_STORE = 'archives';
+    const CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+
+    function openCacheDB() {
+      return new Promise(resolve => {
+        if (!window.indexedDB) return resolve(null);
+        const req = indexedDB.open(IDB_NAME, 1);
+        req.onupgradeneeded = e => {
+          const db = e.target.result;
+          if (!db.objectStoreNames.contains(IDB_STORE)) {
+            db.createObjectStore(IDB_STORE);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(null);
+      });
+    }
+
+    async function getIDBCache(key) {
+      try {
+        const db = await openCacheDB();
+        if (!db) return null;
+        return new Promise(resolve => {
+          const tx = db.transaction(IDB_STORE, 'readonly');
+          const store = tx.objectStore(IDB_STORE);
+          const req = store.get(key);
+          req.onsuccess = () => {
+            const record = req.result;
+            if (!record) return resolve(null);
+            if (Date.now() - record.timestamp > CACHE_TTL_MS) return resolve(null);
+            resolve(record.data);
+          };
+          req.onerror = () => resolve(null);
+        });
+      } catch {
+        return null;
+      }
+    }
+
+    async function setIDBCache(key, data) {
+      try {
+        const db = await openCacheDB();
+        if (!db) return;
+        return new Promise(resolve => {
+          const tx = db.transaction(IDB_STORE, 'readwrite');
+          const store = tx.objectStore(IDB_STORE);
+          store.put({ timestamp: Date.now(), data }, key);
+          tx.oncomplete = () => resolve();
+          tx.onerror = () => resolve();
+        });
+      } catch {
+        // Ignore storage errors silently
+      }
+    }
+
+    // =========================================================================
+    // UI HELPERS & NAVIGATION
+    // =========================================================================
+    function showAlert(message, type = 'info') {
+      const banner = document.getElementById('alertBanner');
+      const msgEl = document.getElementById('alertMessage');
+      banner.className = 'mt-3 rounded-xl px-4 py-2.5 text-xs font-semibold flex items-center justify-between border';
+      if (type === 'error') {
+        banner.classList.add('bg-[#e05252]/15', 'border-[#e05252]/40', 'text-[#f08080]');
+      } else if (type === 'success') {
+        banner.classList.add('bg-[#769656]/20', 'border-[#769656]/50', 'text-[#9cd164]');
+      } else {
+        banner.classList.add('bg-[#262421]', 'border-[#383530]', 'text-[#f2efe9]');
+      }
+      msgEl.textContent = message;
+    }
+
+    function hideAlert() {
+      document.getElementById('alertBanner').classList.add('hidden');
+    }
+
+    function setProgress(visible, text = '', statsText = '', percent = 0) {
+      const wrap = document.getElementById('progressWrapper');
+      if (!visible) {
+        wrap.classList.add('hidden');
+        return;
+      }
+      wrap.classList.remove('hidden');
+      document.getElementById('progressText').textContent = text;
+      document.getElementById('progressStats').textContent = statsText || `${Math.round(percent)}%`;
+      document.getElementById('progressBar').style.width = `${Math.min(100, Math.max(0, percent))}%`;
+    }
+
+    function setMonthsPreset(monthsVal) {
+      document.getElementById('monthsSelect').value = String(monthsVal);
+      syncMonthPills();
+    }
+
+    function syncMonthPills() {
+      const currentVal = document.getElementById('monthsSelect').value;
+      const map = { '3': '3M', '6': '6M', '12': '12M', '24': '24M', '999': 'ALL' };
+      document.querySelectorAll('.month-pill').forEach(btn => {
+        if (btn.textContent === map[currentVal]) {
+          btn.className = 'month-pill text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-[#769656] text-white border border-[#769656]';
+        } else {
+          btn.className = 'month-pill text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-[#262421] hover:bg-[#322f2b] text-[#9e998e] border border-[#383530]';
+        }
+      });
+    }
+
+    function selectPreset(username) {
+      document.getElementById('usernameInput').value = username;
+      startAnalysis(false);
+    }
+
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-panel').forEach(panel => panel.classList.add('hidden'));
+      const targetPanel = document.getElementById(`tab-${tabId}`);
+      if (targetPanel) targetPanel.classList.remove('hidden');
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const isTarget = btn.getAttribute('data-tab') === tabId;
+        const baseFlex = btn.getAttribute('data-tab') === 'prep' ? ' flex items-center gap-1.5' : '';
+        btn.className = isTarget
+          ? `tab-btn active px-4 py-2 rounded-xl text-sm font-bold bg-[#769656] text-white shadow-sm transition${baseFlex}`
+          : `tab-btn px-4 py-2 rounded-xl text-sm font-semibold bg-[#262421] text-[#9e998e] hover:text-[#f2efe9] hover:bg-[#322f2b] border border-[#383530] transition${baseFlex}`;
+      });
+
+      if (tabId === 'analytics') {
+        renderAnalyticsCharts();
+      } else if (tabId === 'prep') {
+        renderOpeningRecommendations();
+        renderPrepWorkbenchBoard();
+      }
+    }
+
+    // =========================================================================
+    // CHESS.COM PUBLIC API: PROFILE, RATINGS & ARCHIVES FETCHING
+    // =========================================================================
+    async function fetchPlayerProfileAndStats(username) {
+      const cleanUser = encodeURIComponent(username.trim().toLowerCase());
+      const [profileResp, statsResp] = await Promise.all([
+        fetch(`https://api.chess.com/pub/player/${cleanUser}`).catch(() => null),
+        fetch(`https://api.chess.com/pub/player/${cleanUser}/stats`).catch(() => null)
+      ]);
+
+      let profileInfo = {
+        avatar: 'https://placehold.co/40x40/769656/f2efe9?text=♞',
+        title: '',
+        name: username
+      };
+
+      if (profileResp && profileResp.ok) {
+        const pData = await profileResp.json();
+        profileInfo = {
+          avatar: pData.avatar || 'https://placehold.co/40x40/769656/f2efe9?text=♞',
+          title: pData.title || '',
+          name: pData.username || username
+        };
+      }
+
+      let statsInfo = {
+        rapid: { current: null, best: null },
+        blitz: { current: null, best: null },
+        bullet: { current: null, best: null },
+        daily: { current: null, best: null }
+      };
+
+      if (statsResp && statsResp.ok) {
+        const sData = await statsResp.json();
+        statsInfo = {
+          rapid: { current: sData.chess_rapid?.last?.rating || null, best: sData.chess_rapid?.best?.rating || null },
+          blitz: { current: sData.chess_blitz?.last?.rating || null, best: sData.chess_blitz?.best?.rating || null },
+          bullet: { current: sData.chess_bullet?.last?.rating || null, best: sData.chess_bullet?.best?.rating || null },
+          daily: { current: sData.chess_daily?.last?.rating || null, best: sData.chess_daily?.best?.rating || null }
+        };
+      }
+
+      return { profileInfo, statsInfo };
+    }
+
+    async function fetchArchivesList(username) {
+      const cleanUser = encodeURIComponent(username.trim().toLowerCase());
+      const resp = await fetch(`https://api.chess.com/pub/player/${cleanUser}/games/archives`);
+      if (resp.status === 404) {
+        throw new Error(`Player "${username}" was not found on Chess.com.`);
+      }
+      if (!resp.ok) {
+        throw new Error(`Chess.com API returned HTTP ${resp.status}. Please try again shortly.`);
+      }
+      const json = await resp.json();
+      return json.archives || [];
+    }
+
+    // =========================================================================
+    // NON-BLOCKING CHUNKED PGN PARSER & MULTI-FORMAT TREE BUILDER
+    // =========================================================================
+    function extractOpeningInfo(pgnText, ecoUrlField = '') {
+      let ecoCode = 'N/A';
+      let openingName = 'Unknown Opening';
+
+      const ecoMatch = pgnText.match(/\[ECO\s+"([^"]+)"\]/);
+      if (ecoMatch) ecoCode = ecoMatch[1];
+
+      let rawUrl = ecoUrlField;
+      if (!rawUrl) {
+        const urlMatch = pgnText.match(/\[ECOUrl\s+"([^"]+)"\]/);
+        if (urlMatch) rawUrl = urlMatch[1];
+      }
+
+      if (rawUrl) {
+        const slug = rawUrl.replace(/\/$/, '').split('/').pop() || '';
+        const cleaned = slug.replace(/-\d+\..*$/, '').replace(/-/g, ' ').trim();
+        if (cleaned) openingName = cleaned;
+      } else {
+        const openingTag = pgnText.match(/\[Opening\s+"([^"]+)"\]/);
+        if (openingTag) openingName = openingTag[1];
+      }
+
+      return { ecoCode, openingName };
+    }
+
+    function classifyOutcome(gameObj, userLower) {
+      const isWhite = (gameObj.white?.username || '').toLowerCase() === userLower;
+      const side = isWhite ? gameObj.white : gameObj.black;
+      const resultStr = side?.result || '';
+
+      if (resultStr === 'win') return 'Win';
+      if (['agreed', 'repetition', 'stalemate', 'insufficient', '50move', 'timevsinsufficient'].includes(resultStr)) {
+        return 'Draw';
+      }
+      return 'Loss';
+    }
+
+    async function buildMultiFormatModel(rawGames, username, onChunkProgress) {
+      const userLower = username.trim().toLowerCase();
+      const buckets = {
+        all: createEmptyFormatBucket(),
+        rapid: createEmptyFormatBucket(),
+        blitz: createEmptyFormatBucket(),
+        bullet: createEmptyFormatBucket(),
+        daily: createEmptyFormatBucket()
+      };
+      const repMaps = {
+        all: new Map(),
+        rapid: new Map(),
+        blitz: new Map(),
+        bullet: new Map(),
+        daily: new Map()
+      };
+
+      const parserChess = new Chess();
+      const totalRaw = rawGames.length;
+
+      for (let idx = 0; idx < totalRaw; idx++) {
+        if (idx > 0 && idx % 150 === 0) {
+          onChunkProgress(idx, totalRaw);
+          await new Promise(r => setTimeout(r, 0));
+        }
+
+        const g = rawGames[totalRaw - 1 - idx];
+        if (g.rules !== 'chess' || !g.pgn) continue;
+
+        const tc = (g.time_class || '').toLowerCase();
+        if (!['rapid', 'blitz', 'bullet', 'daily'].includes(tc)) continue;
+
+        const isWhite = (g.white?.username || '').toLowerCase() === userLower;
+        const color = isWhite ? 'White' : 'Black';
+        const outcome = classifyOutcome(g, userLower);
+        const { ecoCode, openingName } = extractOpeningInfo(g.pgn, g.eco || '');
+        const oppRating = isWhite ? (g.black?.rating || null) : (g.white?.rating || null);
+
+        parserChess.reset();
+        const moveSection = g.pgn.replace(/\[[^\]]*\]/g, '').replace(/\{[^}]*\}/g, '').trim();
+        const tokens = moveSection
+          .split(/\s+/)
+          .filter(tok => tok && !/^\d+\.(\.\.)?$/.test(tok) && !['1-0', '0-1', '1/2-1/2', '*'].includes(tok));
+
+        const sanHistory = [];
+        const targetBuckets = [buckets[tc], buckets.all];
+
+        for (let ply = 0; ply < Math.min(tokens.length, MAX_PLIES); ply++) {
+          const mv = parserChess.move(tokens[ply], { sloppy: true });
+          if (!mv) break;
+
+          const prefixKey = sanHistory.join(' ');
+          for (const b of targetBuckets) {
+            if (!b.transitions[color][prefixKey]) {
+              b.transitions[color][prefixKey] = {};
+            }
+            if (!b.transitions[color][prefixKey][mv.san]) {
+              b.transitions[color][prefixKey][mv.san] = { count: 0, wins: 0, draws: 0, losses: 0 };
+            }
+            const node = b.transitions[color][prefixKey][mv.san];
+            node.count += 1;
+            if (outcome === 'Win') node.wins += 1;
+            else if (outcome === 'Draw') node.draws += 1;
+            else node.losses += 1;
+          }
+
+          sanHistory.push(mv.san);
+        }
+
+        if (sanHistory.length === 0) continue;
+
+        const sampleLine = sanHistory.slice(0, 8).join(' ');
+        const gameRecord = {
+          url: g.url || '',
+          color,
+          timeClass: tc,
+          eco: ecoCode,
+          opening: openingName,
+          result: outcome,
+          oppRating,
+          endTime: g.end_time || 0,
+          moves: sanHistory
+        };
+
+        for (const fmtKey of [tc, 'all']) {
+          const b = buckets[fmtKey];
+          b.games.push(gameRecord);
+          b.stats.total += 1;
+          if (outcome === 'Win') b.stats.wins += 1;
+          else if (outcome === 'Draw') b.stats.draws += 1;
+          else b.stats.losses += 1;
+
+          if (color === 'White') b.stats.whiteGames += 1;
+          else b.stats.blackGames += 1;
+
+          const rMap = repMaps[fmtKey];
+          const repKey = `${color}|${ecoCode}|${openingName}`;
+          if (!rMap.has(repKey)) {
+            rMap.set(repKey, {
+              color,
+              eco: ecoCode,
+              name: openingName,
+              games: 0,
+              wins: 0,
+              draws: 0,
+              losses: 0,
+              oppRatingSum: 0,
+              oppRatingCount: 0,
+              sampleLine
+            });
+          }
+          const entry = rMap.get(repKey);
+          entry.games += 1;
+          if (outcome === 'Win') entry.wins += 1;
+          else if (outcome === 'Draw') entry.draws += 1;
+          else entry.losses += 1;
+          if (oppRating) {
+            entry.oppRatingSum += oppRating;
+            entry.oppRatingCount += 1;
+          }
+        }
+      }
+
+      for (const fmtKey of FORMATS) {
+        const b = buckets[fmtKey];
+        const total = b.stats.total || 1;
+        b.repertoireList = Array.from(repMaps[fmtKey].values()).map(item => ({
+          ...item,
+          share: (item.games / total) * 100,
+          winPct: (item.wins / item.games) * 100,
+          drawPct: (item.draws / item.games) * 100,
+          lossPct: (item.losses / item.games) * 100,
+          avgOppRating: item.oppRatingCount ? Math.round(item.oppRatingSum / item.oppRatingCount) : null
+        }));
+
+        const whiteSorted = b.repertoireList.filter(i => i.color === 'White').sort((a, b) => b.games - a.games);
+        const blackSorted = b.repertoireList.filter(i => i.color === 'Black').sort((a, b) => b.games - a.games);
+        b.stats.topWhite = whiteSorted[0] || null;
+        b.stats.topBlack = blackSorted[0] || null;
+      }
+
+      return buckets;
+    }
+
+    // =========================================================================
+    // MAIN ANALYSIS ORCHESTRATOR
+    // =========================================================================
+    async function startAnalysis(forceRefresh = false) {
+      const username = document.getElementById('usernameInput').value.trim();
+      if (!username) {
+        showAlert('Please enter a valid Chess.com username.', 'error');
+        return;
+      }
+
+      const monthsCount = parseInt(document.getElementById('monthsSelect').value, 10);
+      const maxGamesCap = parseInt(document.getElementById('maxGamesSelect').value, 10);
+
+      hideAlert();
+      const analyzeBtn = document.getElementById('analyzeBtn');
+      analyzeBtn.disabled = true;
+      analyzeBtn.classList.add('opacity-60', 'cursor-not-allowed');
+      setProgress(true, `Fetching profile ratings & archive list for ${username}...`, '0%', 4);
+
+      const cacheKey = `classic_v2_${username.toLowerCase()}_m${monthsCount}_cap${maxGamesCap}`;
+
+      try {
+        if (!forceRefresh) {
+          const cachedPayload = await getIDBCache(cacheKey);
+          if (cachedPayload) {
+            appState.username = cachedPayload.username;
+            appState.profileInfo = cachedPayload.profileInfo;
+            appState.profileStats = cachedPayload.profileStats;
+            appState.byFormat = cachedPayload.byFormat;
+            document.getElementById('cacheBadge').classList.remove('hidden');
+            setProgress(false);
+            refreshAllViews();
+            showAlert(
+              `Loaded ${appState.byFormat.all.stats.total.toLocaleString()} games for ${appState.username} from 12-hour cache.`,
+              'success'
+            );
+            return;
+          }
+        }
+
+        document.getElementById('cacheBadge').classList.add('hidden');
+
+        const [{ profileInfo, statsInfo }, archives] = await Promise.all([
+          fetchPlayerProfileAndStats(username),
+          fetchArchivesList(username)
+        ]);
+
+        if (!archives || archives.length === 0) {
+          throw new Error(`No public monthly archives found for "${username}".`);
+        }
+
+        appState.profileInfo = profileInfo;
+        appState.profileStats = statsInfo;
+
+        const selectedArchives = monthsCount >= 999 ? archives : archives.slice(-monthsCount);
+        let collectedRawGames = [];
+
+        for (let i = 0; i < selectedArchives.length; i++) {
+          const archiveUrl = selectedArchives[selectedArchives.length - 1 - i];
+          const monthLabel = archiveUrl.split('/').slice(-2).join('/');
+          const pct = 8 + ((i + 1) / selectedArchives.length) * 62;
+
+          setProgress(
+            true,
+            `Downloading archive ${monthLabel} (${i + 1}/${selectedArchives.length})...`,
+            `${collectedRawGames.length.toLocaleString()} games collected`,
+            pct
+          );
+
+          const resp = await fetch(archiveUrl);
+          if (!resp.ok) continue;
+          const json = await resp.json();
+          const monthGames = json.games || [];
+
+          collectedRawGames = monthGames.concat(collectedRawGames);
+
+          if (collectedRawGames.length >= maxGamesCap) {
+            collectedRawGames = collectedRawGames.slice(-maxGamesCap);
+            break;
+          }
+        }
+
+        if (collectedRawGames.length === 0) {
+          throw new Error(`No games found in the selected archive window for "${username}".`);
+        }
+
+        setProgress(true, 'Parsing PGNs & building separate time-format opening trees...', '0%', 72);
+        const buckets = await buildMultiFormatModel(collectedRawGames, username, (done, total) => {
+          const parsePct = 72 + (done / total) * 26;
+          setProgress(
+            true,
+            `Parsing games & building Rapid/Blitz/Bullet/Daily trees...`,
+            `${done.toLocaleString()} / ${total.toLocaleString()} games`,
+            parsePct
+          );
+        });
+
+        if (buckets.all.stats.total === 0) {
+          throw new Error(`No standard chess games found for "${username}".`);
+        }
+
+        appState.username = profileInfo.name || username;
+        appState.byFormat = buckets;
+
+        await setIDBCache(cacheKey, {
+          username: appState.username,
+          profileInfo: appState.profileInfo,
+          profileStats: appState.profileStats,
+          byFormat: appState.byFormat
+        });
+
+        setProgress(false);
+        refreshAllViews();
+        showAlert(
+          `Successfully analyzed ${buckets.all.stats.total.toLocaleString()} standard games for ${appState.username} across Rapid, Blitz, Bullet & Daily.`,
+          'success'
+        );
+      } catch (err) {
+        setProgress(false);
+        showAlert(err.message || 'Error analyzing Chess.com player data.', 'error');
+      } finally {
+        analyzeBtn.disabled = false;
+        analyzeBtn.classList.remove('opacity-60', 'cursor-not-allowed');
+      }
+    }
+
+    function refreshAllViews() {
+      const avatarEl = document.getElementById('playerAvatar');
+      avatarEl.src = appState.profileInfo.avatar || 'https://placehold.co/40x40/769656/f2efe9?text=♞';
+      const titlePrefix = appState.profileInfo.title ? `[${appState.profileInfo.title}] ` : '';
+      document.getElementById('playerBannerName').textContent = `${titlePrefix}${appState.username}`;
+
+      updateFormatSelectorCards();
+      selectTimeFormat(appState.activeFormat, false);
+      renderOpeningRecommendations();
+    }
+
+    // =========================================================================
+    // TIME FORMAT SELECTOR & KPI STRIP
+    // =========================================================================
+    function updateFormatSelectorCards() {
+      const allBucket = appState.byFormat.all;
+      document.getElementById('fmt-count-all').textContent = `${allBucket.stats.total.toLocaleString()} games`;
+      const allWinPct = allBucket.stats.total ? ((allBucket.stats.wins / allBucket.stats.total) * 100).toFixed(1) : '0.0';
+      document.getElementById('fmt-sub-all').textContent = `Combined Win: ${allWinPct}%`;
+
+      for (const fmt of ['rapid', 'blitz', 'bullet', 'daily']) {
+        const bucket = appState.byFormat[fmt];
+        const ratingObj = appState.profileStats[fmt];
+        const ratingEl = document.getElementById(`fmt-rating-${fmt}`);
+        const countEl = document.getElementById(`fmt-count-${fmt}`);
+        const subEl = document.getElementById(`fmt-sub-${fmt}`);
+
+        ratingEl.textContent = ratingObj?.current ? ratingObj.current : 'Unrated';
+        countEl.textContent = `${bucket.stats.total.toLocaleString()} games`;
+
+        const winPct = bucket.stats.total ? ((bucket.stats.wins / bucket.stats.total) * 100).toFixed(1) : '0.0';
+        const peakTxt = ratingObj?.best ? `Peak: ${ratingObj.best}` : 'Peak: —';
+        subEl.textContent = `${peakTxt} • Win: ${winPct}%`;
+      }
+    }
+
+    function selectTimeFormat(fmt, resetBoardLine = false) {
+      appState.activeFormat = fmt;
+      document.getElementById('activeFormatIndicator').textContent = `Active: ${FORMAT_LABELS[fmt]}`;
+
+      for (const key of FORMATS) {
+        const card = document.getElementById(`fmt-card-${key}`);
+        const spanClasses = key === 'all' ? 'col-span-2 sm:col-span-1' : '';
+        if (key === fmt) {
+          card.className = `fmt-card text-left rounded-2xl bg-[#2a2d24] border-2 border-[#81b64c] shadow-card p-3.5 transition relative overflow-hidden ${spanClasses}`;
+        } else {
+          card.className = `fmt-card text-left rounded-2xl bg-[#262421] border border-[#383530] hover:border-[#769656] shadow-card p-3.5 transition relative overflow-hidden ${spanClasses}`;
+        }
+      }
+
+      updateFormatKPISection();
+      if (resetBoardLine) {
+        resetBoard();
+      } else {
+        renderBoardAndPredictions();
+      }
+      renderAnalyticsCharts();
+      renderRepertoireTable();
+      renderWeaknessesTab();
+
+      document.getElementById('blunderResultsContainer').innerHTML = `
+        <div class="text-center py-10 text-xs text-[#757067]">
+          Click <strong class="text-[#9cd164]">Run Mistake Scan</strong> to audit ${appState.username}'s recent <strong>${FORMAT_LABELS[fmt]}</strong> games.
+        </div>
+      `;
+      const startBoard = new Chess();
+      renderMiniBoard(startBoard, null, false);
+      evaluateAndRenderBar('mini', startBoard, false, false);
+      document.getElementById('previewBadge').textContent = 'Select a mistake';
+      document.getElementById('previewCaption').textContent = 'Click any detected mistake on the left to inspect the exact board position.';
+    }
+
+    function updateFormatKPISection() {
+      const fmt = appState.activeFormat;
+      const bucket = appState.byFormat[fmt];
+      const st = bucket.stats;
+
+      if (fmt === 'all') {
+        const highest = ['rapid', 'blitz', 'bullet', 'daily']
+          .map(k => ({ k, val: appState.profileStats[k]?.current || 0 }))
+          .sort((a, b) => b.val - a.val)[0];
+        document.getElementById('kpiRatingTitle').textContent = 'Highest Live Rating';
+        document.getElementById('kpiRatingValue').textContent = highest && highest.val ? `${highest.val} (${FORMAT_LABELS[highest.k]})` : '—';
+        document.getElementById('kpiRatingSub').textContent = `Player: ${appState.username}`;
+      } else {
+        const rObj = appState.profileStats[fmt];
+        document.getElementById('kpiRatingTitle').textContent = `${FORMAT_LABELS[fmt]} Rating`;
+        document.getElementById('kpiRatingValue').textContent = rObj?.current ? rObj.current : 'Unrated';
+        document.getElementById('kpiRatingSub').textContent = rObj?.best ? `Peak Rating: ${rObj.best}` : 'Peak: —';
+      }
+
+      document.getElementById('kpiGamesCount').textContent = st.total.toLocaleString();
+      document.getElementById('kpiGamesSplit').textContent = `${st.whiteGames.toLocaleString()} White / ${st.blackGames.toLocaleString()} Black`;
+
+      const totalSafe = st.total || 1;
+      const winPct = (st.wins / totalSafe) * 100;
+      const drawPct = (st.draws / totalSafe) * 100;
+      const lossPct = (st.losses / totalSafe) * 100;
+
+      document.getElementById('kpiWinPct').textContent = `${st.total ? winPct.toFixed(1) : '0.0'}% Win`;
+      document.getElementById('kpiBarWin').style.width = `${st.total ? winPct : 0}%`;
+      document.getElementById('kpiBarDraw').style.width = `${st.total ? drawPct : 0}%`;
+      document.getElementById('kpiBarLoss').style.width = `${st.total ? lossPct : 0}%`;
+      document.getElementById('kpiWDLText').textContent = `${st.wins}W / ${st.draws}D / ${st.losses}L`;
+
+      if (st.topWhite) {
+        document.getElementById('kpiTopWhite').textContent = `${st.topWhite.eco} • ${st.topWhite.name}`;
+        document.getElementById('kpiTopWhiteSub').textContent = `${st.topWhite.games} games • ${st.topWhite.winPct.toFixed(1)}% Win`;
+      } else {
+        document.getElementById('kpiTopWhite').textContent = '—';
+        document.getElementById('kpiTopWhiteSub').textContent = '0 games';
+      }
+
+      if (st.topBlack) {
+        document.getElementById('kpiTopBlack').textContent = `${st.topBlack.eco} • ${st.topBlack.name}`;
+        document.getElementById('kpiTopBlackSub').textContent = `${st.topBlack.games} games • ${st.topBlack.winPct.toFixed(1)}% Win`;
+      } else {
+        document.getElementById('kpiTopBlack').textContent = '—';
+        document.getElementById('kpiTopBlackSub').textContent = '0 games';
+      }
+    }
+
+    // =========================================================================
+    // TAB 1: FORMAT-SPECIFIC PREDICTOR & CROSS-FORMAT HABIT HINT
+    // =========================================================================
+    function setTargetColor(color) {
+      appState.targetColor = color;
+      appState.boardFlipped = color === 'Black';
+      const btnW = document.getElementById('btnTargetWhite');
+      const btnB = document.getElementById('btnTargetBlack');
+
+      if (color === 'White') {
+        btnW.className = 'px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#769656] text-white shadow-sm transition';
+        btnB.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-[#9e998e] hover:text-[#f2efe9] transition';
+      } else {
+        btnB.className = 'px-3.5 py-1.5 rounded-lg text-xs font-bold bg-[#769656] text-white shadow-sm transition';
+        btnW.className = 'px-3.5 py-1.5 rounded-lg text-xs font-semibold text-[#9e998e] hover:text-[#f2efe9] transition';
+      }
+
+      appState.selectedSquare = null;
+      renderBoardAndPredictions();
+    }
+
+    function toggleBoardFlip() {
+      appState.boardFlipped = !appState.boardFlipped;
+      renderBoardAndPredictions();
+    }
+
+    function resetBoard() {
+      appState.boardChess.reset();
+      appState.selectedSquare = null;
+      document.getElementById('sanLineInput').value = '';
+      renderBoardAndPredictions();
+    }
+
+    function undoBoardMove() {
+      appState.boardChess.undo();
+      appState.selectedSquare = null;
+      renderBoardAndPredictions();
+    }
+
+    function loadSanSequenceIntoPredictor(sanString, colorToSet = null) {
+      if (colorToSet) {
+        setTargetColor(colorToSet);
+      }
+      document.getElementById('sanLineInput').value = sanString;
+      loadCustomSanLine();
+      switchTab('predictor');
+    }
+
+    function loadCustomSanLine() {
+      const raw = document.getElementById('sanLineInput').value.trim();
+      const tempChess = new Chess();
+      if (!raw) {
+        resetBoard();
+        return;
+      }
+
+      const tokens = raw
+        .replace(/\{[^}]*\}/g, '')
+        .split(/\s+/)
+        .map(t => t.replace(/^\d+\.+/, '').trim())
+        .filter(Boolean);
+
+      for (const tok of tokens) {
+        const mv = tempChess.move(tok, { sloppy: true });
+        if (!mv) {
+          showAlert(`Invalid or illegal SAN move in line: "${tok}"`, 'error');
+          return;
+        }
+      }
+
+      hideAlert();
+      appState.boardChess = tempChess;
+      appState.selectedSquare = null;
+      renderBoardAndPredictions();
+    }
+
+    function handleSquareClick(sqName) {
+      const chess = appState.boardChess;
+
+      if (appState.selectedSquare) {
+        const moveAttempt = chess.move({
+          from: appState.selectedSquare,
+          to: sqName,
+          promotion: 'q'
+        });
+
+        if (moveAttempt) {
+          appState.selectedSquare = null;
+          renderBoardAndPredictions();
+          return;
+        }
+      }
+
+      const piece = chess.get(sqName);
+      if (piece && piece.color === chess.turn()) {
+        appState.selectedSquare = appState.selectedSquare === sqName ? null : sqName;
+      } else {
+        appState.selectedSquare = null;
+      }
+      renderBoardAndPredictions();
+    }
+
+    function playPredictedMove(sanMove) {
+      const mv = appState.boardChess.move(sanMove);
+      if (mv) {
+        appState.selectedSquare = null;
+        renderBoardAndPredictions();
+      }
+    }
+
+    function computeCrossFormatHabitHint(prefixStr, targetColor) {
+      const hintBox = document.getElementById('crossFormatHintBox');
+      const hintText = document.getElementById('crossFormatHintText');
+
+      const individualFormats = ['rapid', 'blitz', 'bullet', 'daily'];
+      const topByFmt = [];
+
+      for (const fmt of individualFormats) {
+        const branch = appState.byFormat[fmt]?.transitions?.[targetColor]?.[prefixStr];
+        if (!branch) continue;
+        const entries = Object.entries(branch).sort((a, b) => b[1].count - a[1].count);
+        const total = entries.reduce((sum, e) => sum + e[1].count, 0);
+        if (total >= 3 && entries.length > 0) {
+          const [topSan, topData] = entries[0];
+          const pct = Math.round((topData.count / total) * 100);
+          topByFmt.push({ fmt, topSan, pct, total });
+        }
+      }
+
+      if (topByFmt.length < 2) {
+        hintBox.classList.add('hidden');
+        return;
+      }
+
+      const distinctMoves = new Set(topByFmt.map(x => x.topSan));
+      if (distinctMoves.size <= 1) {
+        hintBox.classList.add('hidden');
+        return;
+      }
+
+      const summaryParts = topByFmt.map(
+        x => `in <strong>${FORMAT_LABELS[x.fmt]}</strong> they prefer <code class="px-1.5 py-0.5 rounded bg-[#161512] border border-[#383530] text-[#f2efe9] font-mono font-bold">${x.topSan}</code> (${x.pct}% of ${x.total}g)`
+      );
+      hintText.innerHTML = `From this position, ${summaryParts.join(', whereas ')}.`;
+      hintBox.classList.remove('hidden');
+    }
+
+    function renderBoardAndPredictions() {
+      const chess = appState.boardChess;
+      const grid = document.getElementById('chessBoardGrid');
+      grid.innerHTML = '';
+
+      const flipped = appState.boardFlipped;
+      const files = flipped ? ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'] : ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+      const ranks = flipped ? ['1', '2', '3', '4', '5', '6', '7', '8'] : ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+      const historyVerbose = chess.history({ verbose: true });
+      const lastMove = historyVerbose.length ? historyVerbose[historyVerbose.length - 1] : null;
+
+      const legalTargets = new Set();
+      if (appState.selectedSquare) {
+        chess.moves({ square: appState.selectedSquare, verbose: true }).forEach(m => legalTargets.add(m.to));
+      }
+
+      for (let rIdx = 0; rIdx < 8; rIdx++) {
+        for (let fIdx = 0; fIdx < 8; fIdx++) {
+          const file = files[fIdx];
+          const rank = ranks[rIdx];
+          const sqName = `${file}${rank}`;
+          const fileCode = file.charCodeAt(0) - 97;
+          const rankNum = parseInt(rank, 10) - 1;
+          const isLight = (fileCode + rankNum) % 2 !== 0;
+
+          const sqDiv = document.createElement('div');
+          sqDiv.className = `board-square relative flex items-center justify-center cursor-pointer select-none ${
+            isLight ? 'sq-light' : 'sq-dark'
+          }`;
+
+          if (lastMove && (lastMove.from === sqName || lastMove.to === sqName)) {
+            sqDiv.classList.add('sq-highlight');
+          }
+          if (appState.selectedSquare === sqName) {
+            sqDiv.classList.add('sq-selected');
+          }
+
+          sqDiv.onclick = () => handleSquareClick(sqName);
+
+          if (fIdx === 0) {
+            const rankSpan = document.createElement('span');
+            rankSpan.className = `absolute top-0.5 left-1 text-[10px] font-bold leading-none ${isLight ? 'text-[#769656]' : 'text-[#eeeed2]'}`;
+            rankSpan.textContent = rank;
+            sqDiv.appendChild(rankSpan);
+          }
+          if (rIdx === 7) {
+            const fileSpan = document.createElement('span');
+            fileSpan.className = `absolute bottom-0.5 right-1 text-[10px] font-bold leading-none ${isLight ? 'text-[#769656]' : 'text-[#eeeed2]'}`;
+            fileSpan.textContent = file;
+            sqDiv.appendChild(fileSpan);
+          }
+
+          const piece = chess.get(sqName);
+          if (piece) {
+            const key = `${piece.color}${piece.type.toUpperCase()}`;
+            sqDiv.insertAdjacentHTML('beforeend', PIECE_SVGS[key] || '');
+          }
+
+          if (legalTargets.has(sqName)) {
+            const dot = document.createElement('div');
+            dot.className = piece
+              ? 'absolute inset-1 rounded-full border-4 border-[#262421]/30 pointer-events-none'
+              : 'w-3.5 h-3.5 rounded-full bg-[#262421]/25 pointer-events-none';
+            sqDiv.appendChild(dot);
+          }
+
+          grid.appendChild(sqDiv);
+        }
+      }
+
+      // Update Predictor Left-Side Evaluation Bar
+      evaluateAndRenderBar('pred', chess, flipped, true);
+
+      const sideToMove = chess.turn() === 'w' ? 'White' : 'Black';
+      const isTargetTurn = sideToMove === appState.targetColor;
+      const activeFmtLabel = FORMAT_LABELS[appState.activeFormat];
+
+      document.getElementById('turnBadge').textContent = `${sideToMove} to move`;
+      const topSide = flipped ? 'White' : 'Black';
+      const bottomSide = flipped ? 'Black' : 'White';
+      document.getElementById('boardTopLabel').textContent =
+        topSide === appState.targetColor ? `${appState.username} (${topSide})` : `Opponent (${topSide})`;
+      document.getElementById('boardBottomLabel').textContent =
+        bottomSide === appState.targetColor ? `${appState.username} (${bottomSide})` : `Opponent (${bottomSide})`;
+
+      const sanList = chess.history();
+      document.getElementById('sanLineInput').value = sanList.join(' ');
+
+      const formattedMoves = [];
+      for (let i = 0; i < sanList.length; i += 2) {
+        const moveNum = i / 2 + 1;
+        formattedMoves.push(`${moveNum}. ${sanList[i]}${sanList[i + 1] ? ' ' + sanList[i + 1] : ''}`);
+      }
+      document.getElementById('currentPgnLine').textContent =
+        formattedMoves.length > 0 ? formattedMoves.join('  ') : 'Starting Position (1. ...)';
+
+      const prefixStr = sanList.join(' ');
+      const activeBucket = appState.byFormat[appState.activeFormat];
+      const matchingGame = activeBucket.games.find(
+        g => g.color === appState.targetColor && g.moves.join(' ').startsWith(prefixStr) && prefixStr.length > 0
+      );
+      document.getElementById('detectedOpeningTag').textContent = matchingGame
+        ? `${matchingGame.eco} • ${matchingGame.opening}`
+        : '';
+
+      const heading = document.getElementById('predictorHeading');
+      const subheading = document.getElementById('predictorSubheading');
+      if (isTargetTurn) {
+        heading.textContent = `🎯 Predicted Replies by ${appState.username} (${activeFmtLabel})`;
+        subheading.textContent = `Exact move tree probabilities when ${appState.username} plays ${appState.targetColor} in ${activeFmtLabel}`;
+      } else {
+        heading.textContent = `⚔️ Opponent Moves Faced by ${appState.username} (${activeFmtLabel})`;
+        subheading.textContent = `Pick your move as ${sideToMove} to see ${appState.username}'s ${activeFmtLabel} response`;
+      }
+
+      const branchMap = activeBucket.transitions?.[appState.targetColor]?.[prefixStr] || {};
+      const candidates = Object.entries(branchMap)
+        .map(([san, stats]) => ({ san, ...stats }))
+        .sort((a, b) => b.count - a.count);
+
+      const totalFromNode = candidates.reduce((acc, c) => acc + c.count, 0);
+      document.getElementById('sampleSizeBadge').textContent = `${totalFromNode.toLocaleString()} ${activeFmtLabel} games`;
+
+      computeCrossFormatHabitHint(prefixStr, appState.targetColor);
+
+      const container = document.getElementById('predictionsContainer');
+      if (candidates.length === 0) {
+        container.innerHTML = `
+          <div class="rounded-xl bg-[#161512] border border-[#383530] p-6 text-center space-y-2">
+            <div class="text-sm font-bold text-[#f2efe9]">No ${activeFmtLabel} games found at this exact position</div>
+            <p class="text-xs text-[#9e998e]">
+              ${appState.username} has not reached this exact line in ${activeFmtLabel} (or depth exceeded ${MAX_PLIES} plies).
+              Try switching time formats or click <strong>Undo</strong> / <strong>Reset</strong>.
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = candidates
+        .map(cand => {
+          const prob = (cand.count / totalFromNode) * 100;
+          const winPct = (cand.wins / cand.count) * 100;
+          const drawPct = (cand.draws / cand.count) * 100;
+          const lossPct = (cand.losses / cand.count) * 100;
+
+          return `
+            <button
+              type="button"
+              onclick="playPredictedMove('${cand.san}')"
+              class="w-full text-left rounded-xl bg-[#161512] hover:bg-[#2a2d24] border border-[#383530] hover:border-[#81b64c] p-3.5 transition group"
+            >
+              <div class="flex items-center justify-between gap-3 mb-2">
+                <div class="flex items-center gap-2.5">
+                  <span class="px-2.5 py-1 rounded-lg bg-[#262421] group-hover:bg-[#769656] text-[#f2efe9] group-hover:text-white border border-[#383530] group-hover:border-[#769656] font-mono font-bold text-sm transition">
+                    ${cand.san}
+                  </span>
+                  <span class="text-xs text-[#9e998e] font-mono font-medium">${cand.count.toLocaleString()} game${cand.count === 1 ? '' : 's'}</span>
+                </div>
+                <div class="flex items-center gap-3">
+                  <span class="text-xs font-mono text-[#9e998e]">
+                    Win: <strong class="text-[#9cd164]">${winPct.toFixed(1)}%</strong>
+                  </span>
+                  <span class="text-sm font-mono font-bold text-[#f2efe9]">${prob.toFixed(1)}%</span>
+                </div>
+              </div>
+
+              <!-- Frequency Bar -->
+              <div class="w-full h-1.5 bg-[#262421] rounded-full overflow-hidden mb-2">
+                <div class="h-full bg-[#81b64c] rounded-full" style="width: ${prob}%"></div>
+              </div>
+
+              <!-- W / D / L Outcome Bar -->
+              <div class="flex items-center gap-2 text-[11px] font-mono text-[#9e998e]">
+                <div class="flex-1 h-1.5 rounded-full overflow-hidden flex bg-[#262421]">
+                  <div class="bg-[#81b64c]" style="width: ${winPct}%"></div>
+                  <div class="bg-[#8c877d]" style="width: ${drawPct}%"></div>
+                  <div class="bg-[#e05252]" style="width: ${lossPct}%"></div>
+                </div>
+                <span>${cand.wins}W / ${cand.draws}D / ${cand.losses}L</span>
+              </div>
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    // =========================================================================
+    // TAB 3: OPENING ANALYTICS CHARTS & CROSS-FORMAT MATRIX
+    // =========================================================================
+    function setAnalyticsColorFilter(color) {
+      appState.analyticsColorFilter = color;
+      ['All', 'White', 'Black'].forEach(c => {
+        const btn = document.getElementById(`anaColor${c}`);
+        if (c === color) {
+          btn.className = 'px-3 py-1.5 rounded-lg text-xs font-bold bg-[#769656] text-white transition';
+        } else {
+          btn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-[#9e998e] hover:text-[#f2efe9] transition';
+        }
+      });
+
+      const grid = document.getElementById('analyticsChartsGrid');
+      const whiteCard = document.getElementById('whiteChartCard');
+      const blackCard = document.getElementById('blackChartCard');
+
+      if (color === 'All') {
+        grid.className = 'grid grid-cols-1 lg:grid-cols-2 gap-6';
+        whiteCard.classList.remove('hidden');
+        blackCard.classList.remove('hidden');
+      } else if (color === 'White') {
+        grid.className = 'grid grid-cols-1 gap-6';
+        whiteCard.classList.remove('hidden');
+        blackCard.classList.add('hidden');
+      } else {
+        grid.className = 'grid grid-cols-1 gap-6';
+        whiteCard.classList.add('hidden');
+        blackCard.classList.remove('hidden');
+      }
+      renderAnalyticsCharts();
+    }
+
+    function renderAnalyticsCharts() {
+      const fmt = appState.activeFormat;
+      const fmtLabel = FORMAT_LABELS[fmt];
+      const bucket = appState.byFormat[fmt];
+
+      document.getElementById('whiteChartTitle').textContent = `♔ Top 10 White Openings (${fmtLabel})`;
+      document.getElementById('blackChartTitle').textContent = `♚ Top 10 Black Openings (${fmtLabel})`;
+
+      const topWhite = bucket.repertoireList
+        .filter(i => i.color === 'White')
+        .sort((a, b) => b.games - a.games)
+        .slice(0, 10);
+
+      const topBlack = bucket.repertoireList
+        .filter(i => i.color === 'Black')
+        .sort((a, b) => b.games - a.games)
+        .slice(0, 10);
+
+      Chart.defaults.color = '#9e998e';
+      Chart.defaults.font.family = 'Plus Jakarta Sans, sans-serif';
+
+      if (appState.charts.white) appState.charts.white.destroy();
+      if (appState.charts.black) appState.charts.black.destroy();
+
+      const buildStackedWdlChart = (canvasId, datasetList) => {
+        const ctx = document.getElementById(canvasId).getContext('2d');
+        return new Chart(ctx, {
+          type: 'bar',
+          data: {
+            labels: datasetList.map(i => (i.name.length > 26 ? i.name.slice(0, 25) + '…' : i.name)),
+            datasets: [
+              { label: 'Wins', data: datasetList.map(i => i.wins), backgroundColor: '#81b64c', borderRadius: 3 },
+              { label: 'Draws', data: datasetList.map(i => i.draws), backgroundColor: '#8c877d', borderRadius: 3 },
+              { label: 'Losses', data: datasetList.map(i => i.losses), backgroundColor: '#e05252', borderRadius: 3 }
+            ]
+          },
+          options: {
+            indexAxis: 'y',
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { position: 'top', labels: { color: '#f2efe9' } },
+              tooltip: {
+                backgroundColor: '#161512',
+                borderColor: '#383530',
+                borderWidth: 1,
+                titleColor: '#f2efe9',
+                bodyColor: '#9e998e',
+                callbacks: {
+                  afterBody: items => {
+                    const idx = items[0].dataIndex;
+                    const item = datasetList[idx];
+                    return `ECO: ${item.eco} | Total: ${item.games}g | Win Rate: ${item.winPct.toFixed(1)}%`;
+                  }
+                }
+              }
+            },
+            scales: {
+              x: { stacked: true, grid: { color: 'rgba(56, 53, 48, 0.85)' }, ticks: { color: '#9e998e' }, beginAtZero: true },
+              y: { stacked: true, grid: { display: false }, ticks: { color: '#f2efe9' } }
+            }
+          }
+        });
+      };
+
+      appState.charts.white = buildStackedWdlChart('whiteOpeningsChart', topWhite);
+      appState.charts.black = buildStackedWdlChart('blackOpeningsChart', topBlack);
+
+      renderCrossFormatMatrix();
+    }
+
+    function renderCrossFormatMatrix() {
+      const tbody = document.getElementById('crossFormatMatrixBody');
+      const rows = ['rapid', 'blitz', 'bullet', 'daily'].map(fmt => {
+        const b = appState.byFormat[fmt];
+        const st = b.stats;
+        const rating = appState.profileStats[fmt]?.current || '—';
+        const winPct = st.total ? `${((st.wins / st.total) * 100).toFixed(1)}%` : '—';
+        const topW = st.topWhite ? `${st.topWhite.eco} ${st.topWhite.name}` : '—';
+        const topWWin = st.topWhite ? `${st.topWhite.winPct.toFixed(1)}% (${st.topWhite.games}g)` : '—';
+        const topB = st.topBlack ? `${st.topBlack.eco} ${st.topBlack.name}` : '—';
+        const topBWin = st.topBlack ? `${st.topBlack.winPct.toFixed(1)}% (${st.topBlack.games}g)` : '—';
+
+        const isActive = appState.activeFormat === fmt;
+        return `
+          <tr onclick="selectTimeFormat('${fmt}')" class="cursor-pointer transition ${
+            isActive ? 'bg-[#2a2d24]' : 'hover:bg-[#1e1d1a]'
+          }">
+            <td class="py-3 px-4 font-bold text-[#f2efe9] flex items-center gap-2">
+              <span>${FORMAT_LABELS[fmt]}</span>
+              ${isActive ? '<span class="text-[10px] px-1.5 py-0.5 rounded bg-[#769656] text-white font-semibold">Active</span>' : ''}
+            </td>
+            <td class="py-3 px-4 text-right font-mono font-bold text-[#f2efe9]">${rating}</td>
+            <td class="py-3 px-4 text-right font-mono text-[#9e998e]">${st.total.toLocaleString()}</td>
+            <td class="py-3 px-4 text-right font-mono font-bold text-[#9cd164]">${winPct}</td>
+            <td class="py-3 px-4 font-medium text-[#f2efe9] max-w-[200px] truncate" title="${topW}">${topW}</td>
+            <td class="py-3 px-4 text-right font-mono text-[#9e998e]">${topWWin}</td>
+            <td class="py-3 px-4 font-medium text-[#f2efe9] max-w-[200px] truncate" title="${topB}">${topB}</td>
+            <td class="py-3 px-4 text-right font-mono text-[#9e998e]">${topBWin}</td>
+          </tr>
+        `;
+      });
+
+      tbody.innerHTML = rows.join('');
+    }
+
+    // =========================================================================
+    // TAB 4: FORMAT-SPECIFIC REPERTOIRE TABLE & CSV EXPORT
+    // =========================================================================
+    function getFilteredSortedRepertoire() {
+      const search = document.getElementById('repSearchInput').value.trim().toLowerCase();
+      const colorFilter = document.getElementById('repColorSelect').value;
+      const list = appState.byFormat[appState.activeFormat].repertoireList;
+
+      let filtered = list.filter(item => {
+        if (colorFilter !== 'All' && item.color !== colorFilter) return false;
+        if (search && !item.name.toLowerCase().includes(search) && !item.eco.toLowerCase().includes(search)) {
+          return false;
+        }
+        return true;
+      });
+
+      const key = appState.repSortKey;
+      const dir = appState.repSortAsc ? 1 : -1;
+      filtered.sort((a, b) => {
+        const valA = a[key] ?? -1;
+        const valB = b[key] ?? -1;
+        if (typeof valA === 'string') return valA.localeCompare(valB) * dir;
+        return (valA - valB) * dir;
+      });
+
+      return filtered;
+    }
+
+    function sortRepertoire(key) {
+      if (appState.repSortKey === key) {
+        appState.repSortAsc = !appState.repSortAsc;
+      } else {
+        appState.repSortKey = key;
+        appState.repSortAsc = ['name', 'eco', 'color'].includes(key);
+      }
+      renderRepertoireTable();
+    }
+
+    function renderRepertoireTable() {
+      const filtered = getFilteredSortedRepertoire();
+      const fmtLabel = FORMAT_LABELS[appState.activeFormat];
+      document.getElementById('repCountLabel').textContent = `${filtered.length} ${fmtLabel} opening line${filtered.length === 1 ? '' : 's'}`;
+
+      const tbody = document.getElementById('repertoireTableBody');
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="10" class="py-8 text-center text-[#757067]">No ${fmtLabel} openings match your filter criteria.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered
+        .map(item => {
+          const colorBadge =
+            item.color === 'White'
+              ? '<span class="px-2 py-0.5 rounded bg-[#f2efe9] text-[#161512] font-bold text-[11px]">White</span>'
+              : '<span class="px-2 py-0.5 rounded bg-[#161512] text-[#f2efe9] border border-[#383530] font-bold text-[11px]">Black</span>';
+
+          const safeLine = item.sampleLine.replace(/'/g, "\\'");
+          return `
+            <tr class="hover:bg-[#1e1d1a] transition">
+              <td class="py-2.5 px-4">${colorBadge}</td>
+              <td class="py-2.5 px-4 font-mono text-[#9cd164] font-bold">${item.eco}</td>
+              <td class="py-2.5 px-4 font-semibold text-[#f2efe9]">${item.name}</td>
+              <td class="py-2.5 px-4 text-right font-mono font-bold text-[#f2efe9]">${item.games.toLocaleString()}</td>
+              <td class="py-2.5 px-4 text-right font-mono text-[#9e998e]">${item.share.toFixed(1)}%</td>
+              <td class="py-2.5 px-4 text-right font-mono text-[#9cd164] font-bold">${item.winPct.toFixed(1)}%</td>
+              <td class="py-2.5 px-4 text-right font-mono text-[#9e998e]">${item.drawPct.toFixed(1)}%</td>
+              <td class="py-2.5 px-4 text-right font-mono text-[#f08080] font-semibold">${item.lossPct.toFixed(1)}%</td>
+              <td class="py-2.5 px-4 text-right font-mono text-[#9e998e]">${item.avgOppRating || '—'}</td>
+              <td class="py-2.5 px-4 text-right">
+                <div class="inline-flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onclick="loadSanSequenceIntoPredictor('${safeLine}', '${item.color}')"
+                    class="px-2 py-1 rounded-lg bg-[#161512] hover:bg-[#322f2b] text-[#f2efe9] border border-[#383530] text-[11px] font-bold transition"
+                  >
+                    Predict ↗
+                  </button>
+                  <button
+                    type="button"
+                    onclick="createPrepFromLine('${item.name.replace(/'/g, "\\'")}', '${item.color}', '${safeLine}', '${item.eco}')"
+                    class="px-2 py-1 rounded-lg bg-[#769656]/20 hover:bg-[#769656] text-[#9cd164] hover:text-white border border-[#769656]/40 text-[11px] font-bold transition"
+                  >
+                    + Prep
+                  </button>
+                </div>
+              </td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
+
+    function exportRepertoireCSV() {
+      const rows = getFilteredSortedRepertoire();
+      if (rows.length === 0) {
+        showAlert('No repertoire data available to export.', 'error');
+        return;
+      }
+
+      const headers = ['Format', 'Color', 'ECO', 'Opening', 'Games', 'Share %', 'Wins', 'Draws', 'Losses', 'Win %', 'Draw %', 'Loss %', 'Avg Opp Rating', 'Sample Line'];
+      const csvLines = [headers.join(',')];
+
+      for (const r of rows) {
+        const vals = [
+          FORMAT_LABELS[appState.activeFormat],
+          r.color,
+          `"${r.eco}"`,
+          `"${r.name.replace(/"/g, '""')}"`,
+          r.games,
+          r.share.toFixed(2),
+          r.wins,
+          r.draws,
+          r.losses,
+          r.winPct.toFixed(2),
+          r.drawPct.toFixed(2),
+          r.lossPct.toFixed(2),
+          r.avgOppRating || '',
+          `"${r.sampleLine}"`
+        ];
+        csvLines.push(vals.join(','));
+      }
+
+      const blob = new Blob([csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${appState.username}_${appState.activeFormat}_repertoire.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // =========================================================================
+    // TAB 5: FORMAT WEAKNESSES & OPENING MISTAKE SCANNER + MINI-BOARD + EVAL BAR
+    // =========================================================================
+    function renderWeaknessesTab() {
+      const fmtLabel = FORMAT_LABELS[appState.activeFormat];
+      document.getElementById('weaknessHeading').textContent = `🎯 Lowest Win-Rate ${fmtLabel} Openings (Min 3 Games)`;
+
+      const list = appState.byFormat[appState.activeFormat].repertoireList;
+      const weakOnes = list
+        .filter(item => item.games >= 3)
+        .sort((a, b) => a.winPct - b.winPct || b.lossPct - a.lossPct)
+        .slice(0, 6);
+
+      const grid = document.getElementById('weaknessesGrid');
+      if (weakOnes.length === 0) {
+        grid.innerHTML = `<div class="col-span-full text-center py-6 text-xs text-[#757067]">Not enough repeated ${fmtLabel} openings (min 3 games) to isolate statistical weaknesses.</div>`;
+        return;
+      }
+
+      grid.innerHTML = weakOnes
+        .map(item => {
+          const tip =
+            item.color === 'Black'
+              ? `As White, steer into ${item.name} (${item.eco}) where ${appState.username} scores only ${item.winPct.toFixed(0)}% in ${fmtLabel}.`
+              : `Against ${appState.username}'s White pieces, aim for ${item.name} (${item.eco}) where they score ${item.winPct.toFixed(0)}%.`;
+
+          const safeLine = item.sampleLine.replace(/'/g, "\\'");
+          return `
+            <div class="rounded-xl bg-[#161512] border border-[#383530] p-4 flex flex-col justify-between space-y-3">
+              <div>
+                <div class="flex items-center justify-between gap-2 mb-1.5">
+                  <span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded bg-[#e05252]/15 text-[#f08080] border border-[#e05252]/35">
+                    ${item.winPct.toFixed(1)}% Win Rate
+                  </span>
+                  <span class="text-[11px] font-mono font-semibold text-[#9e998e]">${item.color} &bull; ${item.eco}</span>
+                </div>
+                <h3 class="text-sm font-bold text-[#f2efe9] leading-snug">${item.name}</h3>
+                <p class="text-[11px] font-mono text-[#9e998e] mt-1">${item.games} ${fmtLabel} games (${item.wins}W / ${item.draws}D / ${item.losses}L)</p>
+              </div>
+              <div class="pt-2.5 border-t border-[#383530] space-y-2">
+                <p class="text-xs text-[#d6d1c7]"><span class="text-[#9cd164] font-bold">Prep Target:</span> ${tip}</p>
+                <div class="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onclick="loadSanSequenceIntoPredictor('${safeLine}', '${item.color}')"
+                    class="py-1.5 rounded-lg bg-[#262421] hover:bg-[#322f2b] border border-[#383530] text-xs font-bold text-[#f2efe9] transition"
+                  >
+                    Predict ↗
+                  </button>
+                  <button
+                    type="button"
+                    onclick="createPrepFromLine('Exploit: ${item.name.replace(/'/g, "\\'")}', '${item.color === 'White' ? 'Black' : 'White'}', '${safeLine}', '${item.eco}')"
+                    class="py-1.5 rounded-lg bg-[#769656]/20 hover:bg-[#769656] border border-[#769656]/40 text-xs font-bold text-[#9cd164] hover:text-white transition"
+                  >
+                    + Prep Counter
+                  </button>
+                </div>
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    const PIECE_VAL = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 20000 };
+    const CENTER_SQ = new Set(['d4', 'e4', 'd5', 'e5']);
+
+    function evalPositionStatic(chessObj, perspectiveChar) {
+      if (chessObj.in_checkmate()) {
+        return chessObj.turn() === perspectiveChar ? -9999 : 9999;
+      }
+      if (chessObj.in_draw()) return 0;
+
+      const board = chessObj.board();
+      let score = 0;
+      for (let r = 0; r < 8; r++) {
+        for (let f = 0; f < 8; f++) {
+          const cell = board[r][f];
+          if (!cell) continue;
+          const sq = `${String.fromCharCode(97 + f)}${8 - r}`;
+          let val = PIECE_VAL[cell.type] || 0;
+          if (CENTER_SQ.has(sq)) val += 25;
+          if (cell.type === 'n' || cell.type === 'b') {
+            if ((cell.color === 'w' && r < 7) || (cell.color === 'b' && r > 0)) val += 20;
+          }
+          score += cell.color === perspectiveChar ? val : -val;
+        }
+      }
+      return score;
+    }
+
+    function bestMove2Ply(chessObj, perspectiveChar) {
+      const moves = chessObj.moves();
+      if (!moves.length) return { bestSan: null, bestScore: 0 };
+      let bestSan = moves[0];
+      let bestScore = -Infinity;
+
+      for (const mv of moves) {
+        chessObj.move(mv);
+        const replies = chessObj.moves();
+        let worstReply = Infinity;
+        if (!replies.length) {
+          worstReply = evalPositionStatic(chessObj, perspectiveChar);
+        } else {
+          for (const rep of replies) {
+            chessObj.move(rep);
+            const ev = evalPositionStatic(chessObj, perspectiveChar);
+            if (ev < worstReply) worstReply = ev;
+            chessObj.undo();
+          }
+        }
+        chessObj.undo();
+        if (worstReply > bestScore) {
+          bestScore = worstReply;
+          bestSan = mv;
+        }
+      }
+      return { bestSan, bestScore };
+    }
+
+    function renderMiniBoard(chessObj, blunderMoveObj = null, flipped = false) {
+      const grid = document.getElementById('miniBoardGrid');
+      grid.innerHTML = '';
+
+      const files = flipped ? ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'] : ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+      const ranks = flipped ? ['1', '2', '3', '4', '5', '6', '7', '8'] : ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+      for (let rIdx = 0; rIdx < 8; rIdx++) {
+        for (let fIdx = 0; fIdx < 8; fIdx++) {
+          const sqName = `${files[fIdx]}${ranks[rIdx]}`;
+          const fileCode = files[fIdx].charCodeAt(0) - 97;
+          const rankNum = parseInt(ranks[rIdx], 10) - 1;
+          const isLight = (fileCode + rankNum) % 2 !== 0;
+
+          const sqDiv = document.createElement('div');
+          sqDiv.className = `flex items-center justify-center ${isLight ? 'sq-light' : 'sq-dark'}`;
+
+          if (blunderMoveObj && (blunderMoveObj.from === sqName || blunderMoveObj.to === sqName)) {
+            sqDiv.classList.add('sq-blunder');
+          }
+
+          const piece = chessObj.get(sqName);
+          if (piece) {
+            const key = `${piece.color}${piece.type.toUpperCase()}`;
+            sqDiv.insertAdjacentHTML('beforeend', PIECE_SVGS[key] || '');
+          }
+          grid.appendChild(sqDiv);
+        }
+      }
+    }
+
+    let lastScannedFindings = [];
+
+    function inspectMistakeIndex(idx) {
+      const item = lastScannedFindings[idx];
+      if (!item) return;
+
+      const sim = new Chess();
+      for (const mv of item.movesUpToBlunder) {
+        sim.move(mv);
+      }
+      const lastVerbose = sim.history({ verbose: true }).pop() || null;
+      const isFlipped = item.color === 'Black';
+      renderMiniBoard(sim, lastVerbose, isFlipped);
+
+      // Update Mini-Board Left-Side Evaluation Bar
+      evaluateAndRenderBar('mini', sim, isFlipped, false);
+      const bestEl = document.getElementById('miniEvalBest');
+      if (bestEl) bestEl.textContent = `Best was: ${item.suggestion}`;
+
+      document.getElementById('previewBadge').textContent = `${item.severity} (-${(item.cpDrop / 100).toFixed(2)})`;
+      document.getElementById('previewCaption').innerHTML = `
+        <strong class="text-[#f2efe9]">${item.opening}</strong> (${item.color})<br/>
+        Played <span class="font-mono text-[#f08080] font-bold">${item.movePlayed}</span> instead of
+        <span class="font-mono text-[#9cd164] font-bold">${item.suggestion}</span>
+      `;
+    }
+
+    async function runOpeningMistakeScan() {
+      const bucket = appState.byFormat[appState.activeFormat];
+      const fmtLabel = FORMAT_LABELS[appState.activeFormat];
+
+      if (bucket.games.length === 0) {
+        showAlert(`No ${fmtLabel} games available to scan.`, 'error');
+        return;
+      }
+
+      const scanLimit = parseInt(document.getElementById('scanCountSelect').value, 10);
+      const sampleGames = bucket.games.slice(0, scanLimit);
+
+      const btn = document.getElementById('scanBlundersBtn');
+      const statusBar = document.getElementById('scanStatusBar');
+      const resultsBox = document.getElementById('blunderResultsContainer');
+
+      btn.disabled = true;
+      btn.classList.add('opacity-60');
+      statusBar.classList.remove('hidden');
+
+      const findings = [];
+
+      for (let i = 0; i < sampleGames.length; i++) {
+        const g = sampleGames[i];
+        statusBar.textContent = `Auditing ${fmtLabel} game ${i + 1}/${sampleGames.length}: ${g.opening} (${g.color})...`;
+        await new Promise(r => setTimeout(r, 10));
+
+        const sim = new Chess();
+        const targetChar = g.color === 'White' ? 'w' : 'b';
+        const playedHistory = [];
+
+        for (let ply = 0; ply < Math.min(g.moves.length, 14); ply++) {
+          const san = g.moves[ply];
+          if (sim.turn() === targetChar) {
+            const { bestSan, bestScore } = bestMove2Ply(sim, targetChar);
+            const mvObj = sim.move(san);
+            if (!mvObj) break;
+            playedHistory.push(san);
+
+            const oppReplies = sim.moves();
+            let evalAfter = evalPositionStatic(sim, targetChar);
+            if (oppReplies.length > 0) {
+              evalAfter = Infinity;
+              for (const rep of oppReplies) {
+                sim.move(rep);
+                const ev = evalPositionStatic(sim, targetChar);
+                if (ev < evalAfter) evalAfter = ev;
+                sim.undo();
+              }
+            }
+
+            const cpDrop = bestScore - evalAfter;
+            if (bestSan && bestSan !== san && cpDrop >= 100) {
+              const moveNum = Math.floor(ply / 2) + 1;
+              const moveLabel = targetChar === 'w' ? `${moveNum}. ${san}` : `${moveNum}... ${san}`;
+              findings.push({
+                severity: cpDrop >= 240 ? 'Blunder' : 'Mistake',
+                color: g.color,
+                opening: g.opening,
+                eco: g.eco,
+                movePlayed: moveLabel,
+                suggestion: bestSan,
+                cpDrop: Math.round(cpDrop),
+                url: g.url,
+                movesUpToBlunder: [...playedHistory]
+              });
+            }
+          } else {
+            if (!sim.move(san)) break;
+            playedHistory.push(san);
+          }
+        }
+      }
+
+      statusBar.classList.add('hidden');
+      btn.disabled = false;
+      btn.classList.remove('opacity-60');
+
+      findings.sort((a, b) => b.cpDrop - a.cpDrop);
+      lastScannedFindings = findings.slice(0, 20);
+
+      if (lastScannedFindings.length === 0) {
+        resultsBox.innerHTML = `
+          <div class="rounded-xl bg-[#769656]/15 border border-[#769656]/40 p-6 text-center">
+            <div class="text-sm font-bold text-[#9cd164]">Solid Opening Accuracy in ${fmtLabel}!</div>
+            <p class="text-xs text-[#9e998e] mt-1">
+              No early tactical blunders (≥ 1.0 pawn drop) detected across the last ${sampleGames.length} ${fmtLabel} games.
+            </p>
+          </div>
+        `;
+        return;
+      }
+
+      resultsBox.innerHTML = lastScannedFindings
+        .map((f, idx) => {
+          const badgeClass =
+            f.severity === 'Blunder'
+              ? 'bg-[#e05252]/15 text-[#f08080] border-[#e05252]/35'
+              : 'bg-[#e5a93c]/15 text-[#f2c46d] border-[#e5a93c]/35';
+
+          return `
+            <div
+              onclick="inspectMistakeIndex(${idx})"
+              class="cursor-pointer rounded-xl bg-[#161512] hover:bg-[#2a2d24] border border-[#383530] hover:border-[#769656] p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition"
+            >
+              <div class="space-y-1">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="text-[11px] font-bold px-2 py-0.5 rounded border ${badgeClass}">${f.severity}</span>
+                  <span class="text-xs font-mono font-semibold text-[#9e998e]">${f.color} &bull; ${f.eco}</span>
+                  <span class="text-xs font-bold text-[#f2efe9]">${f.opening}</span>
+                </div>
+                <div class="text-xs text-[#9e998e]">
+                  Played <span class="font-mono font-bold text-[#f08080]">${f.movePlayed}</span>
+                  &mdash; Better was <span class="font-mono font-bold text-[#9cd164]">${f.suggestion}</span>
+                </div>
+              </div>
+              <div class="flex items-center gap-2.5 shrink-0">
+                <span class="text-xs font-mono font-bold text-[#f08080]">-${(f.cpDrop / 100).toFixed(2)}</span>
+                <button
+                  type="button"
+                  onclick="event.stopPropagation(); createPrepFromLine('Fix: ${f.opening.replace(/'/g, "\\'")}', '${f.color}', '${f.movesUpToBlunder.slice(0, -1).join(' ')}', '${f.eco}')"
+                  class="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-[#769656]/20 hover:bg-[#769656] text-[#9cd164] hover:text-white border border-[#769656]/40 transition"
+                >
+                  Fix in Prep
+                </button>
+                ${
+                  f.url
+                    ? `<a href="${f.url}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-[#262421] hover:bg-[#322f2b] text-[#f2efe9] border border-[#383530] transition">Game ↗</a>`
+                    : ''
+                }
+              </div>
+            </div>
+          `;
+        })
+        .join('');
+
+      inspectMistakeIndex(0);
+    }
+
+    // =========================================================================
+    // PREP STUDIO & OPENING SELECTOR ENGINE (LOCALSTORAGE + DRILL MODE + EVAL BAR)
+    // =========================================================================
+    const PREP_STORAGE_KEY = 'chesscom_prep_studio_v1';
+
+    const CURATED_TEMPLATES = [
+      {
+        title: 'Italian Game: Giuoco Pianissimo Weapon',
+        color: 'White',
+        format: 'Rapid',
+        eco: 'C50',
+        moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'Nf6', 'd3', 'd6', 'O-O'],
+        tag: 'Solid & Positional',
+        description: 'Low-theory classical build-up aiming for d4 breaks and kingside maneuvering.',
+        notes: {
+          0: 'Open with 1. e4 to claim central space and open lines for the light-squared bishop.',
+          4: 'Bc4 targets the vulnerable f7 square while preparing rapid kingside castling.',
+          6: 'c3 supports an eventual d4 push and creates a retreat square on c2 for the bishop.',
+          10: 'Castle early before launching central tension with Re1 and Nbd2-f1-g3.'
+        }
+      },
+      {
+        title: 'London System: Universal Solid Setup',
+        color: 'White',
+        format: 'Blitz',
+        eco: 'D02',
+        moves: ['d4', 'd5', 'Bf4', 'Nf6', 'e3', 'c5', 'c3', 'Nc6', 'Nd2', 'e6', 'Ngf3'],
+        tag: 'Time-Trouble Saver',
+        description: 'Reliable pyramidal structure with rapid development and minimal memorization.',
+        notes: {
+          2: 'Develop the dark-squared bishop outside the pawn chain before playing e3.',
+          6: 'Reinforce d4 with c3 so Black cannot disrupt the center with ...Qb6 or ...cxd4.',
+          10: 'Complete kingside development with Bd3 and O-O, eyeing an e4 break or Ne5 outpost.'
+        }
+      },
+      {
+        title: 'Sicilian Najdorf: Sharp Counterattack',
+        color: 'Black',
+        format: 'Blitz',
+        eco: 'B90',
+        moves: ['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6'],
+        tag: 'Dynamic & Asymmetric',
+        description: 'Unbalances the game immediately against 1. e4 and fights for queenside initiative.',
+        notes: {
+          1: '1... c5 fights for d4 asymmetrically without conceding central symmetry.',
+          9: '5... a6 prevents Bb5 checks and prepares ...e5 or ...b5 expansion.'
+        }
+      },
+      {
+        title: 'Caro-Kann Defense: Classical Fortress',
+        color: 'Black',
+        format: 'Rapid',
+        eco: 'B18',
+        moves: ['e4', 'c6', 'd4', 'd5', 'Nc3', 'dxe4', 'Nxe4', 'Bf5', 'Ng3', 'Bg6'],
+        tag: 'Endgame Superiority',
+        description: 'Rock-solid pawn structure with active light-squared bishop development.',
+        notes: {
+          1: 'Prepare ...d5 with c6 so Black can recapture with a pawn or piece cleanly.',
+          7: 'Develop the light-squared bishop to f5 before closing the chain with ...e6.'
+        }
+      },
+      {
+        title: 'Queen’s Gambit Declined: Orthodox Defense',
+        color: 'Black',
+        format: 'Classical',
+        eco: 'D37',
+        moves: ['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6', 'Nf3', 'Be7', 'Bf4', 'O-O'],
+        tag: 'Classical & Resilient',
+        description: 'Time-tested defense against 1. d4 with safe king shelter and ...c5 counterplay.',
+        notes: {
+          3: '3... e6 defends d5 solidly and opens the f8-a3 diagonal for the dark-squared bishop.',
+          9: 'Castle first, then strike at White’s center with ...c5 or ...Nbd7.'
+        }
+      },
+      {
+        title: 'Vienna Gambit: Aggressive King’s Pawn',
+        color: 'White',
+        format: 'Bullet',
+        eco: 'C29',
+        moves: ['e4', 'e5', 'Nc3', 'Nf6', 'f4', 'd5', 'fxe5', 'Nxe4'],
+        tag: 'Tactical & Trappy',
+        description: 'Immediate central and kingside pressure ideal for fast time controls.',
+        notes: {
+          4: 'f4 challenges Black’s e5 pawn immediately; if 5... exf4, 6. e5 chases the f6 knight.'
+        }
+      }
+    ];
+
+    appState.prep = {
+      list: [],
+      activeId: null,
+      currentPly: 0,
+      selectedSquare: null,
+      drillActive: false,
+      drillCorrect: 0,
+      drillAttempts: 0
+    };
+
+    function initPrepStudio() {
+      let saved = null;
+      try {
+        saved = JSON.parse(localStorage.getItem(PREP_STORAGE_KEY) || 'null');
+      } catch {
+        saved = null;
+      }
+
+      if (Array.isArray(saved) && saved.length > 0) {
+        appState.prep.list = saved;
+      } else {
+        appState.prep.list = [
+          {
+            id: 'prep_seed_1',
+            title: 'Italian Game: Giuoco Pianissimo',
+            color: 'White',
+            format: 'Rapid',
+            status: 'Ready to Play',
+            eco: 'C50',
+            moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5', 'c3', 'Nf6', 'd3', 'd6', 'O-O'],
+            notes: {
+              0: 'Claim central space with 1. e4.',
+              4: 'Develop Bc4 eyeing f7 and preparing rapid castling.',
+              6: 'c3 supports an eventual d4 central break and gives the bishop c2.',
+              10: 'Castle early and maneuver Nbd2-f1-g3.'
+            },
+            updatedAt: Date.now() - 3600000
+          },
+          {
+            id: 'prep_seed_2',
+            title: 'Sicilian Najdorf Counter-Weapon',
+            color: 'Black',
+            format: 'Blitz',
+            status: 'Testing',
+            eco: 'B90',
+            moves: ['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6'],
+            notes: {
+              1: 'Asymmetric counterattack against 1. e4.',
+              9: '5... a6 controls b5 and prepares ...e5 or ...b5 expansion.'
+            },
+            updatedAt: Date.now() - 7200000
+          },
+          {
+            id: 'prep_seed_3',
+            title: 'Caro-Kann Classical Fortress',
+            color: 'Black',
+            format: 'Rapid',
+            status: 'Needs Study',
+            eco: 'B18',
+            moves: ['e4', 'c6', 'd4', 'd5', 'Nc3', 'dxe4', 'Nxe4', 'Bf5', 'Ng3', 'Bg6'],
+            notes: {
+              1: 'Solid 1... c6 preparation for ...d5.',
+              7: 'Activate the light-squared bishop to f5 before playing ...e6.'
+            },
+            updatedAt: Date.now() - 10800000
+          }
+        ];
+        persistPrepList(false);
+      }
+
+      appState.prep.activeId = appState.prep.list[0].id;
+      appState.prep.currentPly = appState.prep.list[0].moves.length;
+      renderPrepBadge();
+      renderOpeningRecommendations();
+      renderPrepLibrary();
+      loadActivePrepIntoWorkbench();
+    }
+
+    function persistPrepList(showToast = true) {
+      try {
+        localStorage.setItem(PREP_STORAGE_KEY, JSON.stringify(appState.prep.list));
+      } catch {
+        // Ignore storage quota errors
+      }
+      renderPrepBadge();
+      if (showToast) {
+        const toast = document.getElementById('prepSavedToast');
+        if (toast) {
+          toast.classList.remove('opacity-0');
+          clearTimeout(window._prepToastTimer);
+          window._prepToastTimer = setTimeout(() => toast.classList.add('opacity-0'), 1500);
+        }
+      }
+    }
+
+    function renderPrepBadge() {
+      const badge = document.getElementById('prepTabBadge');
+      if (badge) badge.textContent = appState.prep.list.length;
+    }
+
+    function getActivePrep() {
+      return appState.prep.list.find(p => p.id === appState.prep.activeId) || appState.prep.list[0] || null;
+    }
+
+    function getActivePrepMoves() {
+      const p = getActivePrep();
+      return p ? p.moves : [];
+    }
+
+    function renderOpeningRecommendations() {
+      const myColor = document.getElementById('selMyColor')?.value || 'White';
+      const fmt = document.getElementById('selFormat')?.value || 'all';
+      const strategy = document.getElementById('selStrategy')?.value || 'exploit';
+
+      const targetBadge = document.getElementById('selectorTargetBadge');
+      if (targetBadge) targetBadge.textContent = `Scouting: ${appState.username}`;
+
+      const grid = document.getElementById('recommendationsGrid');
+      if (!grid) return;
+
+      const bucket = appState.byFormat[fmt] || appState.byFormat.all;
+      const oppColor = myColor === 'White' ? 'Black' : 'White';
+      let cards = [];
+
+      if (strategy === 'templates') {
+        cards = CURATED_TEMPLATES.filter(t => t.color === myColor).map(t => ({
+          title: t.title,
+          eco: t.eco,
+          badge: t.tag,
+          badgeStyle: 'bg-[#769656]/20 text-[#9cd164] border-[#769656]/40',
+          metricText: `Recommended for ${t.format}`,
+          reason: t.description,
+          moves: t.moves,
+          notes: t.notes
+        }));
+      } else if (strategy === 'exploit') {
+        const oppWeak = bucket.repertoireList
+          .filter(i => i.color === oppColor && i.games >= 2)
+          .sort((a, b) => a.winPct - b.winPct || b.games - a.games)
+          .slice(0, 6);
+
+        cards = oppWeak.map(i => {
+          const ourEdge = (100 - i.winPct).toFixed(1);
+          const movesArr = i.sampleLine.split(' ').filter(Boolean);
+          return {
+            title: i.name,
+            eco: i.eco,
+            badge: `${ourEdge}% Edge vs ${appState.username}`,
+            badgeStyle: 'bg-[#769656]/20 text-[#9cd164] border-[#769656]/40',
+            metricText: `${appState.username} scores ${i.winPct.toFixed(1)}% (${i.games}g as ${oppColor})`,
+            reason:
+              myColor === 'White'
+                ? `Steer into ${i.name} as White—${appState.username} has lost ${i.losses} of ${i.games} games here.`
+                : `Meet ${appState.username}'s White opening with ${i.name}, where their win rate drops to ${i.winPct.toFixed(0)}%.`,
+            moves: movesArr,
+            notes: { 0: `Target line against ${appState.username} (${i.eco} ${i.name}).` }
+          };
+        });
+      } else if (strategy === 'comfort') {
+        const strongLines = bucket.repertoireList
+          .filter(i => i.color === myColor && i.games >= 3)
+          .sort((a, b) => b.winPct - a.winPct || b.games - a.games)
+          .slice(0, 6);
+
+        cards = strongLines.map(i => ({
+          title: i.name,
+          eco: i.eco,
+          badge: `${i.winPct.toFixed(1)}% Win Rate`,
+          badgeStyle: 'bg-[#769656]/20 text-[#9cd164] border-[#769656]/40',
+          metricText: `${i.games} games (${i.wins}W / ${i.draws}D / ${i.losses}L)`,
+          reason: `Proven high-scoring weapon in ${FORMAT_LABELS[fmt]} with consistent practical results.`,
+          moves: i.sampleLine.split(' ').filter(Boolean),
+          notes: { 0: `High-confidence weapon (${i.winPct.toFixed(1)}% win rate).` }
+        }));
+      } else if (strategy === 'surprise') {
+        const surpriseLines = bucket.repertoireList
+          .filter(i => i.color === myColor && i.games >= 1 && i.games <= 4 && i.winPct >= 50)
+          .sort((a, b) => b.winPct - a.winPct || a.games - b.games)
+          .slice(0, 6);
+
+        cards = surpriseLines.map(i => ({
+          title: i.name,
+          eco: i.eco,
+          badge: `Surprise Weapon (${i.games}g)`,
+          badgeStyle: 'bg-[#e5a93c]/15 text-[#f2c46d] border-[#e5a93c]/35',
+          metricText: `${i.winPct.toFixed(0)}% Win Rate in rare appearances`,
+          reason: `Low-frequency offbeat line that takes opponents out of their main preparation early.`,
+          moves: i.sampleLine.split(' ').filter(Boolean),
+          notes: { 0: `Surprise offbeat weapon (${i.eco} ${i.name}).` }
+        }));
+      }
+
+      if (cards.length === 0) {
+        const fallbackTemplates = CURATED_TEMPLATES.filter(t => t.color === myColor);
+        window._currentRecommendedCards = fallbackTemplates;
+        grid.innerHTML = `
+          <div class="col-span-full rounded-xl bg-[#161512] border border-[#383530] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="text-xs text-[#9e998e]">
+              Not enough ${FORMAT_LABELS[fmt]} sample games for this filter yet. Switch to <strong class="text-[#9cd164]">Curated Tournament Templates</strong> or load a template directly:
+            </div>
+            <button
+              type="button"
+              onclick="document.getElementById('selStrategy').value='templates'; renderOpeningRecommendations();"
+              class="px-3 py-1.5 rounded-lg bg-[#769656] text-white text-xs font-bold shrink-0"
+            >
+              Show Templates
+            </button>
+          </div>
+          ${fallbackTemplates
+            .map((t, idx) => renderRecommendationCard(t.title, t.eco, t.tag, 'bg-[#769656]/20 text-[#9cd164] border-[#769656]/40', `Template • ${t.format}`, t.description, t.moves, myColor, idx))
+            .join('')}
+        `;
+        return;
+      }
+
+      window._currentRecommendedCards = cards;
+      grid.innerHTML = cards
+        .map((c, idx) =>
+          renderRecommendationCard(c.title, c.eco, c.badge, c.badgeStyle, c.metricText, c.reason, c.moves, myColor, idx)
+        )
+        .join('');
+    }
+
+    function renderRecommendationCard(title, eco, badge, badgeStyle, metricText, reason, moves, myColor, idx) {
+      const sanPreview = moves.slice(0, 8).join(' ');
+      return `
+        <div class="rounded-xl bg-[#161512] border border-[#383530] hover:border-[#769656] p-4 flex flex-col justify-between space-y-3 transition">
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-mono font-bold px-2 py-0.5 rounded border ${badgeStyle}">${badge}</span>
+              <span class="text-[11px] font-mono font-semibold text-[#9e998e]">${myColor} &bull; ${eco}</span>
+            </div>
+            <h3 class="text-sm font-bold text-[#f2efe9] leading-snug">${title}</h3>
+            <p class="text-[11px] font-mono text-[#9cd164]">${metricText}</p>
+            <p class="text-xs text-[#9e998e] leading-relaxed">${reason}</p>
+            <div class="text-[11px] font-mono text-[#d6d1c7] bg-[#21201c] border border-[#383530] rounded-lg px-2.5 py-1.5 truncate">
+              ${sanPreview || 'Starting line'}
+            </div>
+          </div>
+          <div class="pt-2 border-t border-[#383530] flex gap-2">
+            <button
+              type="button"
+              onclick="saveRecommendedCardToPrep(${idx}, '${myColor}')"
+              class="btn-chess-cta flex-1 py-1.5 rounded-lg text-xs font-bold text-center"
+            >
+              + Save & Practice Line
+            </button>
+          </div>
+        </div>
+      `;
+    }
+
+    function saveRecommendedCardToPrep(idx, myColor) {
+      const card = (window._currentRecommendedCards || CURATED_TEMPLATES)[idx];
+      if (!card) return;
+      const fmtVal = document.getElementById('selFormat')?.value || 'all';
+      const fmtCapitalized = fmtVal === 'all' ? 'Rapid' : FORMAT_LABELS[fmtVal];
+
+      const newPrep = {
+        id: `prep_${Date.now()}`,
+        title: card.title,
+        color: myColor,
+        format: fmtCapitalized,
+        status: 'Testing',
+        eco: card.eco || 'N/A',
+        moves: [...card.moves],
+        notes: { ...(card.notes || {}) },
+        updatedAt: Date.now()
+      };
+
+      appState.prep.list.unshift(newPrep);
+      appState.prep.activeId = newPrep.id;
+      appState.prep.currentPly = newPrep.moves.length;
+      appState.prep.drillActive = false;
+
+      persistPrepList(true);
+      renderPrepLibrary();
+      loadActivePrepIntoWorkbench();
+      showAlert(`Saved "${newPrep.title}" to My Preparations!`, 'success');
+    }
+
+    function createNewPrep() {
+      const newPrep = {
+        id: `prep_${Date.now()}`,
+        title: 'Untitled Opening Preparation',
+        color: 'White',
+        format: 'Rapid',
+        status: 'Needs Study',
+        eco: 'N/A',
+        moves: [],
+        notes: {},
+        updatedAt: Date.now()
+      };
+      appState.prep.list.unshift(newPrep);
+      appState.prep.activeId = newPrep.id;
+      appState.prep.currentPly = 0;
+      appState.prep.drillActive = false;
+      persistPrepList(true);
+      renderPrepLibrary();
+      loadActivePrepIntoWorkbench();
+    }
+
+    function createPrepFromLine(title, color, sanString, eco = 'N/A') {
+      const temp = new Chess();
+      const tokens = (sanString || '')
+        .split(/\s+/)
+        .map(t => t.replace(/^\d+\.+/, '').trim())
+        .filter(Boolean);
+      const validMoves = [];
+      for (const tok of tokens) {
+        const mv = temp.move(tok, { sloppy: true });
+        if (!mv) break;
+        validMoves.push(mv.san);
+      }
+
+      const activeFmt = FORMAT_LABELS[appState.activeFormat] || 'Rapid';
+      const newPrep = {
+        id: `prep_${Date.now()}`,
+        title: title || 'Scouted Line Prep',
+        color: color === 'Black' ? 'Black' : 'White',
+        format: activeFmt === 'All Formats' ? 'Rapid' : activeFmt,
+        status: 'Testing',
+        eco,
+        moves: validMoves,
+        notes: { 0: `Imported from ${appState.username} analysis (${eco}).` },
+        updatedAt: Date.now()
+      };
+
+      appState.prep.list.unshift(newPrep);
+      appState.prep.activeId = newPrep.id;
+      appState.prep.currentPly = validMoves.length;
+      appState.prep.drillActive = false;
+
+      persistPrepList(true);
+      switchTab('prep');
+      renderPrepLibrary();
+      loadActivePrepIntoWorkbench();
+      showAlert(`Added "${newPrep.title}" to Prep Studio!`, 'success');
+    }
+
+    function savePredictorLineToPrep() {
+      const sanList = appState.boardChess.history();
+      if (sanList.length === 0) {
+        showAlert('Play or load at least one move on the Predictor board first.', 'error');
+        return;
+      }
+      const openingTag = document.getElementById('detectedOpeningTag').textContent || 'Custom Scouted Line';
+      createPrepFromLine(openingTag, appState.targetColor, sanList.join(' '), 'N/A');
+    }
+
+    function selectPrepById(id) {
+      appState.prep.activeId = id;
+      const prep = getActivePrep();
+      appState.prep.currentPly = prep ? prep.moves.length : 0;
+      appState.prep.selectedSquare = null;
+      appState.prep.drillActive = false;
+      renderPrepLibrary();
+      loadActivePrepIntoWorkbench();
+    }
+
+    function deleteActivePrep() {
+      if (appState.prep.list.length <= 1) {
+        showAlert('At least one preparation entry must remain in your library.', 'error');
+        return;
+      }
+      appState.prep.list = appState.prep.list.filter(p => p.id !== appState.prep.activeId);
+      appState.prep.activeId = appState.prep.list[0].id;
+      appState.prep.currentPly = appState.prep.list[0].moves.length;
+      appState.prep.drillActive = false;
+      persistPrepList(true);
+      renderPrepLibrary();
+      loadActivePrepIntoWorkbench();
+    }
+
+    function updateActivePrepMeta(resetOrientation = false) {
+      const prep = getActivePrep();
+      if (!prep) return;
+      prep.title = document.getElementById('prepTitleInput').value.trim() || 'Untitled Preparation';
+      prep.color = document.getElementById('prepColorSelect').value;
+      prep.format = document.getElementById('prepFormatSelect').value;
+      prep.status = document.getElementById('prepStatusSelect').value;
+      prep.updatedAt = Date.now();
+      persistPrepList(true);
+      renderPrepLibrary();
+      if (resetOrientation) {
+        renderPrepWorkbenchBoard();
+      }
+    }
+
+    function renderPrepLibrary() {
+      const fColor = document.getElementById('prepFilterColor')?.value || 'All';
+      const fFormat = document.getElementById('prepFilterFormat')?.value || 'All';
+      const fStatus = document.getElementById('prepFilterStatus')?.value || 'All';
+
+      const filtered = appState.prep.list.filter(p => {
+        if (fColor !== 'All' && p.color !== fColor) return false;
+        if (fFormat !== 'All' && p.format !== fFormat) return false;
+        if (fStatus !== 'All' && p.status !== fStatus) return false;
+        return true;
+      });
+
+      const container = document.getElementById('prepLibraryList');
+      if (!container) return;
+
+      if (filtered.length === 0) {
+        container.innerHTML = `<div class="text-center py-8 text-xs text-[#757067]">No saved preparations match your filters.</div>`;
+        return;
+      }
+
+      container.innerHTML = filtered
+        .map(p => {
+          const isActive = p.id === appState.prep.activeId;
+          const statusBadge =
+            p.status === 'Ready to Play'
+              ? 'bg-[#769656]/20 text-[#9cd164] border-[#769656]/40'
+              : p.status === 'Testing'
+              ? 'bg-[#e5a93c]/15 text-[#f2c46d] border-[#e5a93c]/35'
+              : 'bg-[#e05252]/15 text-[#f08080] border-[#e05252]/35';
+
+          const linePreview = p.moves.slice(0, 6).join(' ') || 'Empty line (click board to record)';
+          return `
+            <button
+              type="button"
+              onclick="selectPrepById('${p.id}')"
+              class="w-full text-left rounded-xl p-3 border transition ${
+                isActive
+                  ? 'bg-[#2a2d24] border-[#81b64c] shadow-sm'
+                  : 'bg-[#161512] hover:bg-[#1e1d1a] border-[#383530]'
+              }"
+            >
+              <div class="flex items-center justify-between gap-2 mb-1">
+                <span class="text-[10px] font-bold px-2 py-0.5 rounded border ${statusBadge}">${p.status}</span>
+                <span class="text-[10px] font-mono text-[#9e998e]">${p.color} &bull; ${p.format}</span>
+              </div>
+              <div class="text-xs font-bold text-[#f2efe9] truncate">${p.title}</div>
+              <div class="text-[11px] font-mono text-[#9e998e] truncate mt-1">${linePreview}</div>
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    function loadActivePrepIntoWorkbench() {
+      const prep = getActivePrep();
+      if (!prep) return;
+
+      document.getElementById('prepTitleInput').value = prep.title;
+      document.getElementById('prepColorSelect').value = prep.color;
+      document.getElementById('prepFormatSelect').value = prep.format;
+      document.getElementById('prepStatusSelect').value = prep.status;
+
+      updateDrillUI();
+      renderPrepTimeline();
+      renderPrepWorkbenchBoard();
+    }
+
+    function stepPrepPly(targetPly) {
+      const moves = getActivePrepMoves();
+      const clamped = Math.max(0, Math.min(moves.length, targetPly));
+      appState.prep.currentPly = clamped;
+      appState.prep.selectedSquare = null;
+      renderPrepTimeline();
+      renderPrepWorkbenchBoard();
+    }
+
+    function truncatePrepAtCurrentPly() {
+      const prep = getActivePrep();
+      if (!prep) return;
+      prep.moves = prep.moves.slice(0, appState.prep.currentPly);
+      Object.keys(prep.notes || {}).forEach(k => {
+        if (parseInt(k, 10) > appState.prep.currentPly) delete prep.notes[k];
+      });
+      persistPrepList(true);
+      renderPrepLibrary();
+      renderPrepTimeline();
+      renderPrepWorkbenchBoard();
+    }
+
+    function saveCurrentPositionNote() {
+      const prep = getActivePrep();
+      if (!prep) return;
+      if (!prep.notes) prep.notes = {};
+      prep.notes[appState.prep.currentPly] = document.getElementById('prepPositionNoteInput').value;
+      persistPrepList(true);
+      renderPrepTimeline();
+    }
+
+    function renderPrepTimeline() {
+      const prep = getActivePrep();
+      const timeline = document.getElementById('prepMovesTimeline');
+      const plyLabel = document.getElementById('prepPlyIndicator');
+      if (!prep || !timeline) return;
+
+      const moves = prep.moves;
+      plyLabel.textContent = `Ply ${appState.prep.currentPly} / ${moves.length}`;
+
+      if (appState.prep.drillActive) {
+        const revealed = moves.slice(0, appState.prep.currentPly);
+        timeline.innerHTML =
+          revealed.length === 0
+            ? `<span class="text-xs text-[#9e998e] italic">Moves hidden during Active Recall Drill...</span>`
+            : revealed
+                .map((san, idx) => {
+                  const prefix = idx % 2 === 0 ? `${idx / 2 + 1}. ` : '';
+                  return `<span class="px-2 py-0.5 rounded bg-[#262421] border border-[#383530] text-xs font-mono text-[#f2efe9]">${prefix}${san}</span>`;
+                })
+                .join('') +
+              (appState.prep.currentPly < moves.length
+                ? `<span class="px-2 py-0.5 rounded bg-[#769656]/20 border border-[#769656]/40 text-xs font-mono text-[#9cd164]">? (${moves.length - appState.prep.currentPly} hidden)</span>`
+                : '');
+        return;
+      }
+
+      if (moves.length === 0) {
+        timeline.innerHTML = `<span class="text-xs text-[#757067]">No moves recorded yet. Click pieces on the board to build your line.</span>`;
+        return;
+      }
+
+      timeline.innerHTML = moves
+        .map((san, idx) => {
+          const plyNum = idx + 1;
+          const isCurrent = plyNum === appState.prep.currentPly;
+          const hasNote = Boolean(prep.notes && prep.notes[plyNum] && prep.notes[plyNum].trim());
+          const movePrefix = idx % 2 === 0 ? `${idx / 2 + 1}. ` : '';
+          return `
+            <button
+              type="button"
+              onclick="stepPrepPly(${plyNum})"
+              class="px-2 py-1 rounded-lg text-xs font-mono font-semibold transition flex items-center gap-1 ${
+                isCurrent
+                  ? 'bg-[#769656] text-white shadow-sm'
+                  : 'bg-[#21201c] hover:bg-[#322f2b] text-[#f2efe9] border border-[#383530]'
+              }"
+            >
+              <span>${movePrefix}${san}</span>
+              ${hasNote ? '<span class="w-1.5 h-1.5 rounded-full bg-[#e5a93c]" title="Has position note"></span>' : ''}
+            </button>
+          `;
+        })
+        .join('');
+    }
+
+    function renderPrepWorkbenchBoard() {
+      const prep = getActivePrep();
+      const grid = document.getElementById('prepBoardGrid');
+      if (!prep || !grid) return;
+
+      const sim = new Chess();
+      for (let i = 0; i < appState.prep.currentPly; i++) {
+        sim.move(prep.moves[i]);
+      }
+
+      const flipped = prep.color === 'Black';
+      const files = flipped ? ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a'] : ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+      const ranks = flipped ? ['1', '2', '3', '4', '5', '6', '7', '8'] : ['8', '7', '6', '5', '4', '3', '2', '1'];
+
+      const historyVerbose = sim.history({ verbose: true });
+      const lastMove = historyVerbose.length ? historyVerbose[historyVerbose.length - 1] : null;
+
+      const legalTargets = new Set();
+      if (appState.prep.selectedSquare) {
+        sim.moves({ square: appState.prep.selectedSquare, verbose: true }).forEach(m => legalTargets.add(m.to));
+      }
+
+      grid.innerHTML = '';
+      for (let rIdx = 0; rIdx < 8; rIdx++) {
+        for (let fIdx = 0; fIdx < 8; fIdx++) {
+          const file = files[fIdx];
+          const rank = ranks[rIdx];
+          const sqName = `${file}${rank}`;
+          const fileCode = file.charCodeAt(0) - 97;
+          const rankNum = parseInt(rank, 10) - 1;
+          const isLight = (fileCode + rankNum) % 2 !== 0;
+
+          const sqDiv = document.createElement('div');
+          sqDiv.className = `board-square relative flex items-center justify-center cursor-pointer select-none ${
+            isLight ? 'sq-light' : 'sq-dark'
+          }`;
+
+          if (lastMove && (lastMove.from === sqName || lastMove.to === sqName)) {
+            sqDiv.classList.add('sq-highlight');
+          }
+          if (appState.prep.selectedSquare === sqName) {
+            sqDiv.classList.add('sq-selected');
+          }
+
+          sqDiv.onclick = () => handlePrepSquareClick(sqName);
+
+          if (fIdx === 0) {
+            const rankSpan = document.createElement('span');
+            rankSpan.className = `absolute top-0.5 left-1 text-[9px] font-bold leading-none ${isLight ? 'text-[#769656]' : 'text-[#eeeed2]'}`;
+            rankSpan.textContent = rank;
+            sqDiv.appendChild(rankSpan);
+          }
+          if (rIdx === 7) {
+            const fileSpan = document.createElement('span');
+            fileSpan.className = `absolute bottom-0.5 right-1 text-[9px] font-bold leading-none ${isLight ? 'text-[#769656]' : 'text-[#eeeed2]'}`;
+            fileSpan.textContent = file;
+            sqDiv.appendChild(fileSpan);
+          }
+
+          const piece = sim.get(sqName);
+          if (piece) {
+            const key = `${piece.color}${piece.type.toUpperCase()}`;
+            sqDiv.insertAdjacentHTML('beforeend', PIECE_SVGS[key] || '');
+          }
+
+          if (legalTargets.has(sqName)) {
+            const dot = document.createElement('div');
+            dot.className = piece
+              ? 'absolute inset-1 rounded-full border-4 border-[#262421]/30 pointer-events-none'
+              : 'w-3 h-3 rounded-full bg-[#262421]/25 pointer-events-none';
+            sqDiv.appendChild(dot);
+          }
+
+          grid.appendChild(sqDiv);
+        }
+      }
+
+      // Update Prep Board Left-Side Evaluation Bar
+      evaluateAndRenderBar('prep', sim, flipped, false);
+
+      const noteInput = document.getElementById('prepPositionNoteInput');
+      const noteBadge = document.getElementById('prepNoteMoveBadge');
+      if (noteInput && noteBadge) {
+        if (appState.prep.drillActive) {
+          noteInput.value = 'Notes hidden during Active Recall Drill Mode.';
+          noteInput.disabled = true;
+        } else {
+          noteInput.disabled = false;
+          noteInput.value = (prep.notes && prep.notes[appState.prep.currentPly]) || '';
+        }
+        if (appState.prep.currentPly === 0) {
+          noteBadge.textContent = 'Starting Position';
+        } else {
+          const idx = appState.prep.currentPly - 1;
+          const movePrefix = idx % 2 === 0 ? `${idx / 2 + 1}. ` : `${Math.floor(idx / 2) + 1}... `;
+          noteBadge.textContent = `After ${movePrefix}${prep.moves[idx]}`;
+        }
+      }
+
+      updatePrepScoutCrossCheck(prep);
+    }
+
+    function handlePrepSquareClick(sqName) {
+      const prep = getActivePrep();
+      if (!prep) return;
+
+      const sim = new Chess();
+      for (let i = 0; i < appState.prep.currentPly; i++) {
+        sim.move(prep.moves[i]);
+      }
+
+      if (appState.prep.selectedSquare) {
+        const moveObj = sim.move({
+          from: appState.prep.selectedSquare,
+          to: sqName,
+          promotion: 'q'
+        });
+
+        if (moveObj) {
+          appState.prep.selectedSquare = null;
+
+          if (appState.prep.drillActive) {
+            const expectedSan = prep.moves[appState.prep.currentPly];
+            appState.prep.drillAttempts += 1;
+            const feedbackEl = document.getElementById('drillFeedbackText');
+
+            if (moveObj.san === expectedSan) {
+              appState.prep.drillCorrect += 1;
+              appState.prep.currentPly += 1;
+              feedbackEl.innerHTML = `<span class="text-[#9cd164] font-bold">✓ Correct!</span> Played <strong>${moveObj.san}</strong>.`;
+
+              const myTurnChar = prep.color === 'White' ? 'w' : 'b';
+              const nextSim = new Chess();
+              for (let i = 0; i < appState.prep.currentPly; i++) nextSim.move(prep.moves[i]);
+
+              if (appState.prep.currentPly < prep.moves.length && nextSim.turn() !== myTurnChar) {
+                const oppReply = prep.moves[appState.prep.currentPly];
+                appState.prep.currentPly += 1;
+                feedbackEl.innerHTML += ` Opponent replies <strong class="font-mono text-[#f2efe9]">${oppReply}</strong>. Your turn!`;
+              }
+
+              if (appState.prep.currentPly >= prep.moves.length) {
+                feedbackEl.innerHTML = `<span class="text-[#9cd164] font-bold">🎉 Line Completed!</span> You finished all prepared moves.`;
+              }
+            } else {
+              feedbackEl.innerHTML = `<span class="text-[#f08080] font-bold">✕ Not your prepared move!</span> You played <strong>${moveObj.san}</strong>. Try again or click Hint.`;
+            }
+
+            updateDrillScoreLabel();
+            renderPrepTimeline();
+            renderPrepWorkbenchBoard();
+            return;
+          }
+
+          prep.moves = prep.moves.slice(0, appState.prep.currentPly).concat([moveObj.san]);
+          appState.prep.currentPly = prep.moves.length;
+          persistPrepList(true);
+          renderPrepLibrary();
+          renderPrepTimeline();
+          renderPrepWorkbenchBoard();
+          return;
+        }
+      }
+
+      const piece = sim.get(sqName);
+      if (piece && piece.color === sim.turn()) {
+        appState.prep.selectedSquare = appState.prep.selectedSquare === sqName ? null : sqName;
+      } else {
+        appState.prep.selectedSquare = null;
+      }
+      renderPrepWorkbenchBoard();
+    }
+
+    function updatePrepScoutCrossCheck(prep) {
+      const headerEl = document.getElementById('prepScoutHeader');
+      const formatTagEl = document.getElementById('prepScoutFormatTag');
+      const bodyEl = document.getElementById('prepScoutBody');
+      if (!headerEl || !bodyEl) return;
+
+      const fmt = appState.activeFormat;
+      const bucket = appState.byFormat[fmt] || appState.byFormat.all;
+      const oppColor = prep.color === 'White' ? 'Black' : 'White';
+      const prefixStr = prep.moves.slice(0, appState.prep.currentPly).join(' ');
+
+      headerEl.textContent = `🔍 Live Scouted Opponent Check (${appState.username} as ${oppColor})`;
+      formatTagEl.textContent = FORMAT_LABELS[fmt];
+
+      const branch = bucket.transitions?.[oppColor]?.[prefixStr];
+      if (!branch) {
+        bodyEl.innerHTML = `<strong>${appState.username}</strong> has <strong>0 recorded ${FORMAT_LABELS[fmt]} games</strong> reaching this exact position as ${oppColor}.`;
+        return;
+      }
+
+      const entries = Object.entries(branch).sort((a, b) => b[1].count - a[1].count);
+      const total = entries.reduce((sum, e) => sum + e[1].count, 0);
+      const topReplies = entries
+        .slice(0, 3)
+        .map(([san, st]) => {
+          const pct = Math.round((st.count / total) * 100);
+          return `<span class="px-1.5 py-0.5 rounded bg-[#161512] border border-[#383530] font-mono font-bold text-[#f2efe9]">${san}</span> (${pct}%, ${st.count}g)`;
+        })
+        .join(', ');
+
+      bodyEl.innerHTML = `<strong>${appState.username}</strong> reached this position <strong>${total} time${total === 1 ? '' : 's'}</strong> as ${oppColor} in ${FORMAT_LABELS[fmt]}. Top replies: ${topReplies}.`;
+    }
+
+    function togglePrepDrillMode() {
+      const prep = getActivePrep();
+      if (!prep || prep.moves.length === 0) {
+        showAlert('Record or load at least one move in your preparation before starting Drill Mode.', 'error');
+        return;
+      }
+      appState.prep.drillActive = !appState.prep.drillActive;
+      if (appState.prep.drillActive) {
+        restartDrill();
+      } else {
+        updateDrillUI();
+        renderPrepTimeline();
+        renderPrepWorkbenchBoard();
+      }
+    }
+
+    function restartDrill() {
+      const prep = getActivePrep();
+      if (!prep) return;
+      appState.prep.drillCorrect = 0;
+      appState.prep.drillAttempts = 0;
+      appState.prep.selectedSquare = null;
+
+      appState.prep.currentPly = prep.color === 'Black' && prep.moves.length > 0 ? 1 : 0;
+
+      updateDrillUI();
+      updateDrillScoreLabel();
+      document.getElementById('drillFeedbackText').textContent =
+        prep.color === 'Black' && prep.moves.length > 0
+          ? `Opponent opened with ${prep.moves[0]}. Play your prepared response as Black!`
+          : `Play your first prepared move as ${prep.color}!`;
+      renderPrepTimeline();
+      renderPrepWorkbenchBoard();
+    }
+
+    function showDrillHint() {
+      const prep = getActivePrep();
+      if (!prep || !appState.prep.drillActive) return;
+      const expected = prep.moves[appState.prep.currentPly];
+      if (expected) {
+        document.getElementById('drillFeedbackText').innerHTML = `💡 <strong class="text-[#9cd164]">Hint:</strong> Your prepared move here is <code class="px-1.5 py-0.5 rounded bg-[#161512] font-mono font-bold text-[#f2efe9]">${expected}</code>.`;
+      }
+    }
+
+    function updateDrillScoreLabel() {
+      const pct =
+        appState.prep.drillAttempts === 0
+          ? 100
+          : Math.round((appState.prep.drillCorrect / appState.prep.drillAttempts) * 100);
+      document.getElementById('drillScoreLabel').textContent = `Accuracy: ${pct}% (${appState.prep.drillCorrect}/${appState.prep.drillAttempts})`;
+    }
+
+    function updateDrillUI() {
+      const btn = document.getElementById('toggleDrillBtn');
+      const banner = document.getElementById('drillModeBanner');
+      if (!btn || !banner) return;
+
+      if (appState.prep.drillActive) {
+        btn.className = 'rounded-xl bg-[#e5a93c] text-[#161512] px-3.5 py-1.5 text-xs font-extrabold transition flex items-center gap-1.5';
+        btn.innerHTML = '<span>⏹ Exit Drill Mode</span>';
+        banner.classList.remove('hidden');
+      } else {
+        btn.className = 'rounded-xl bg-[#769656]/20 hover:bg-[#769656] text-[#9cd164] hover:text-white border border-[#769656]/50 px-3.5 py-1.5 text-xs font-bold transition flex items-center gap-1.5';
+        btn.innerHTML = '<span>🧠 Test My Memory (Drill Mode)</span>';
+        banner.classList.add('hidden');
+      }
+    }
+
+    function togglePgnImportBox() {
+      const box = document.getElementById('pgnImportBox');
+      if (box) box.classList.toggle('hidden');
+    }
+
+    function confirmImportPrep() {
+      const raw = (document.getElementById('importTextArea')?.value || '').trim();
+      if (!raw) return;
+
+      if (raw.startsWith('[') || raw.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(raw);
+          const items = Array.isArray(parsed) ? parsed : [parsed];
+          const validItems = items.filter(x => x && Array.isArray(x.moves));
+          if (validItems.length > 0) {
+            validItems.forEach(item => {
+              item.id = `prep_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+              appState.prep.list.unshift(item);
+            });
+            appState.prep.activeId = appState.prep.list[0].id;
+            appState.prep.currentPly = appState.prep.list[0].moves.length;
+            persistPrepList(true);
+            renderPrepLibrary();
+            loadActivePrepIntoWorkbench();
+            togglePgnImportBox();
+            document.getElementById('importTextArea').value = '';
+            showAlert(`Imported ${validItems.length} preparation(s) from JSON!`, 'success');
+            return;
+          }
+        } catch {
+          // Fall back to PGN parsing
+        }
+      }
+
+      const cleanedPgn = raw.replace(/\[[^\]]*\]/g, '').replace(/\{[^}]*\}/g, '').trim();
+      createPrepFromLine('Imported PGN Line', 'White', cleanedPgn, 'N/A');
+      togglePgnImportBox();
+      document.getElementById('importTextArea').value = '';
+    }
+
+    function copyActivePrepPgn() {
+      const prep = getActivePrep();
+      if (!prep) return;
+      const formatted = [];
+      for (let i = 0; i < prep.moves.length; i += 2) {
+        formatted.push(`${i / 2 + 1}. ${prep.moves[i]}${prep.moves[i + 1] ? ' ' + prep.moves[i + 1] : ''}`);
+      }
+      const pgnOut = `[Event "${prep.title}"]\n[Side "${prep.color}"]\n[Format "${prep.format}"]\n\n${formatted.join(' ')}`;
+
+      const ta = document.createElement('textarea');
+      ta.value = pgnOut;
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      document.body.removeChild(ta);
+      showAlert(`Copied PGN for "${prep.title}" to clipboard!`, 'success');
+    }
+
+    function exportAllPrepsJson() {
+      const blob = new Blob([JSON.stringify(appState.prep.list, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `chess_preparations_backup.json`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    // =========================================================================
+    // INITIALIZATION
+    // =========================================================================
+    window.addEventListener('DOMContentLoaded', () => {
+      initStockfishWebWorker();
+      initPrepStudio();
+      renderBoardAndPredictions();
+      const startBoard = new Chess();
+      renderMiniBoard(startBoard, null, false);
+      evaluateAndRenderBar('mini', startBoard, false, false);
+      startAnalysis(false);
+    });
+  </script>
+</body>
+</html>
